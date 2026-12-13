@@ -25,3 +25,6 @@ See docs/images.md. Images are app-local database blobs independent of game inst
 
 ## Native session service (schema v4)
 See docs/sessions.md. Use one long-lived SessionService, not a new instance per game. Native callbacks must be serialized on an I/O worker, carry the captured token and stable definition ID, and be drained before pause/finish. The notification consumer only receives newly committed unlock snapshots. No emulator/launcher is wired yet.
+
+## Xenia native adapter
+See docs/xenia.md. Optional engine ABI is implemented in a separate Xenia branch, not yet in launcher production. Adapter owns a bounded callback ingress and drains on the worker; the host must supply exact guest XUID/title binding and keep context alive until successful engine release.

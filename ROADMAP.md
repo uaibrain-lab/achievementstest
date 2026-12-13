@@ -28,7 +28,8 @@ Status: implementation started 2026-12-13. Code presence is not hardware validat
 - [ ] Portal/UI preview, atomic external-file write, avatar/asset/save/session-Pulse packaging, integrity verification and actual cross-console test.
 
 ## P1 — Engine integration
-- [ ] Xenia: native XDBF/SPA/GPD catalog and unlock callback; test actual game.
+- [x] Xenia SPA/GPD metadata and confirmed native earn-request hook in isolated engine branch; optional callback ABI and host-side bounded adapter with title/XUID binding, fixture test source.
+- [ ] Merge/rebase Xenia bridge into active integration branch, connect actual launcher lifecycle/guest XUID mapping, decoder, overflow/recovery, and validate actual game.
 - [ ] GoW III: native trophy parsing and syscall/event bridge; test actual game.
 - [ ] XBSX2: offline catalog and authorized/local rule evaluation against exact game revision.
 - [x] Native session context binding and generation-based rejection in independent service.
