@@ -13,3 +13,6 @@ CMake requires SQLite >= 3.24 (UPSERT); use a UWP-compatible SQLite build for th
 Migration from v1 executes in one immediate transaction. Aliases are exact and platform-scoped; hashes are normalized ASCII hex, and release keys are supplied by adapters with verified region and revision. A conflicting alias rejects the entire typed metadata import. Metadata batches cannot grant native event capability. Existing trusted native capability survives a metadata refresh. No package parser or developer-side data collector is implemented yet.
 
 Completed played sessions are recorded independently of unlocks, with stable profile-scoped IDs, start time and active duration. The host must measure monotonic active time excluding pauses and avoid reusing IDs; repeated identical session commits are idempotent. Live crash recovery remains open. A played title survives uninstall even with zero unlocked achievements.
+
+## Offline metadata package v1
+See docs/catalog.md for the developer-side workflow. The bounded parser returns typed metadata; it never enables native events. Package provenance is an assertion, not cryptographic verification. The launcher must accept only approved packages and enforce revision/integrity before calling Store::import_metadata. No player credentials or network are needed to parse/import a package.

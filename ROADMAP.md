@@ -12,7 +12,8 @@ Status: implementation started 2026-12-13. Code presence is not hardware validat
 - [x] Exact platform-scoped alias storage/resolution with collision rejection (hash, release, native title/set).
 - [ ] Engine-specific identity normalization, DLC/version mappings and real catalog verification.
 - [x] Atomic typed metadata import; rejects executable/native flags and conflicting identities.
-- [ ] Developer-side catalog package builder/loader, asset cache, source/license manifest and update validation.
+- [x] Developer-side deterministic package builder and bounded C++ metadata-only parser; declared source/reuse evidence/revision; fixture tests authored.
+- [ ] Approved real source acquisition, signed or pinned package integrity, revision/rollback policy, asset cache and host import wiring.
 - [ ] Precollect authorized metadata; no user login, no runtime API dependency.
 - [ ] Authorized or independently authored PS2/Switch unlock rules and bounded evaluator.
 - [x] Played-game history without unlocks and idempotent completed-session time storage.
