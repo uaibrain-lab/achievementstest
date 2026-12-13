@@ -90,7 +90,7 @@ struct Store::Impl {
             Transaction migration(db);
             int version;
             {Statement s(db,"PRAGMA user_version");if(!s.row())throw std::runtime_error("missing schema version");version=static_cast<int>(s.num(0));}
-            if(version>3)throw std::runtime_error("unsupported newer achievement schema");
+            if(version>4)throw std::runtime_error("unsupported newer achievement schema");
             if(version==0) exec(db,R"SQL(
 CREATE TABLE IF NOT EXISTS profiles(id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS games(id TEXT PRIMARY KEY NOT NULL, platform TEXT NOT NULL, title TEXT NOT NULL, artwork TEXT NOT NULL, installed INTEGER NOT NULL DEFAULT 0 CHECK(installed IN(0,1)));
@@ -110,6 +110,10 @@ CREATE TABLE images(key TEXT PRIMARY KEY NOT NULL, width INTEGER NOT NULL CHECK(
 CREATE INDEX image_dimensions ON images(width,height);
 ALTER TABLE profiles ADD COLUMN avatar TEXT NOT NULL DEFAULT '';
 PRAGMA user_version=3;
+)SQL");
+            if(version<4)exec(db,R"SQL(
+CREATE TABLE counters(profile_id TEXT NOT NULL REFERENCES profiles(id), game_id TEXT NOT NULL, achievement_id TEXT NOT NULL, current INTEGER NOT NULL CHECK(current>=0), target INTEGER NOT NULL CHECK(target>0 AND current<=target), PRIMARY KEY(profile_id,game_id,achievement_id), FOREIGN KEY(game_id,achievement_id) REFERENCES definitions(game_id,id));
+PRAGMA user_version=4;
 )SQL");
             migration.commit();
         } catch (...) {sqlite3_close(db);throw;}
@@ -289,18 +293,55 @@ void Store::record_session(const PlayedSession& p){
     s.bind(1,p.id);s.bind(2,p.profile_id);s.bind(3,p.game_id);s.bind(4,p.started_at);s.bind(5,p.active_seconds);s.run();
     if(!sqlite3_changes(impl_->db))throw std::invalid_argument("session identity conflict");
 }
-UnlockResult Store::record_native_unlock(const std::string& p,const std::string& g,const std::string& source,const std::string& a,std::int64_t timestamp){
+bool Store::can_start_native_session(const std::string& p,const std::string& g,const std::string& source) const{
+    required(p);required(g);required(source);
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    Statement q(impl_->db,"SELECT platform FROM games WHERE id=? AND EXISTS(SELECT 1 FROM profiles WHERE id=?)");
+    q.bind(1,g);q.bind(2,p);
+    return q.row()&&native_source(q.str(0),source);
+}
+bool Store::record_native_progress(const std::string& p,const std::string& g,const std::string& source,
+    const std::string& a,std::int64_t current,std::int64_t target){
+    required(p);required(g);required(source);required(a);
+    if(target<=0||current<0||current>target)throw std::invalid_argument("invalid counter");
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    auto db=impl_->db;
+    Statement q(db,"INSERT INTO counters(profile_id,game_id,achievement_id,current,target) SELECT ?,game_id,id,?,? FROM definitions WHERE game_id=? AND id=? AND source=? AND native_event=1 AND NOT EXISTS(SELECT 1 FROM unlocks WHERE profile_id=? AND game_id=? AND achievement_id=?) ON CONFLICT(profile_id,game_id,achievement_id) DO UPDATE SET current=MAX(counters.current,excluded.current) WHERE counters.target=excluded.target");
+    q.bind(1,p);q.bind(2,current);q.bind(3,target);q.bind(4,g);q.bind(5,a);q.bind(6,source);q.bind(7,p);q.bind(8,g);q.bind(9,a);q.run();
+    return sqlite3_changes(db)!=0;
+}
+std::vector<CounterProgress> Store::progress(const std::string& p,const std::string& g) const{
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    Statement q(impl_->db,"SELECT c.achievement_id,c.current,c.target FROM counters c JOIN definitions d ON d.game_id=c.game_id AND d.id=c.achievement_id WHERE c.profile_id=? AND c.game_id=? AND d.native_event=1 AND NOT EXISTS(SELECT 1 FROM unlocks u WHERE u.profile_id=c.profile_id AND u.game_id=c.game_id AND u.achievement_id=c.achievement_id) ORDER BY c.achievement_id");
+    q.bind(1,p);q.bind(2,g);std::vector<CounterProgress> out;
+    while(q.row())out.push_back({q.str(0),q.num(1),q.num(2)});
+    return out;
+}
+UnlockResult Store::record_native_unlock(const std::string& p,const std::string& g,const std::string& source,const std::string& a,std::int64_t timestamp,Unlock* committed){
     required(p);required(g);required(source);required(a);
     if(timestamp<=0)throw std::invalid_argument("invalid timestamp");
     std::lock_guard<std::mutex> lock(impl_->mutex);
     auto db=impl_->db;
-    // Single atomic insert; history captures the metadata at the time of unlock.
+    Transaction tx(db);
+    // Commit the historical snapshot before exposing it to notification consumers.
     Statement s(db,"INSERT INTO unlocks(profile_id,game_id,achievement_id,unlocked_at,title,tier,icon,points) SELECT ?,game_id,id,?,title,tier,icon,points FROM definitions WHERE game_id=? AND id=? AND source=? AND native_event=1 ON CONFLICT(profile_id,game_id,achievement_id) DO NOTHING");
     s.bind(1,p);s.bind(2,timestamp);s.bind(3,g);s.bind(4,a);s.bind(5,source);s.run();
-    if(sqlite3_changes(db))return UnlockResult::unlocked;
+    if(sqlite3_changes(db)){
+        Unlock snapshot;
+        if(committed){
+            Statement saved(db,"SELECT game_id,achievement_id,title,tier,icon,unlocked_at,points FROM unlocks WHERE profile_id=? AND game_id=? AND achievement_id=?");
+            saved.bind(1,p);saved.bind(2,g);saved.bind(3,a);
+            if(!saved.row())throw std::runtime_error("missing committed unlock");
+            snapshot={saved.str(0),saved.str(1),saved.str(2),saved.str(3),saved.str(4),saved.num(5),static_cast<int>(saved.num(6))};
+        }
+        tx.commit();
+        if(committed)*committed=std::move(snapshot);
+        return UnlockResult::unlocked;
+    }
     Statement q(db,"SELECT 1 FROM unlocks u JOIN definitions d ON d.game_id=u.game_id AND d.id=u.achievement_id WHERE u.profile_id=? AND u.game_id=? AND u.achievement_id=? AND d.source=? AND d.native_event=1");
     q.bind(1,p);q.bind(2,g);q.bind(3,a);q.bind(4,source);
-    return q.row()?UnlockResult::already_unlocked:UnlockResult::unsupported;
+    auto result=q.row()?UnlockResult::already_unlocked:UnlockResult::unsupported;
+    tx.commit();return result;
 }
 ProfileSnapshot Store::export_profile(const std::string& p) const{
     required(p);

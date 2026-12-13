@@ -54,6 +54,10 @@ struct ImportSummary {
     bool created_profile = false;
     std::size_t new_unlocks = 0, new_sessions = 0;
 };
+struct CounterProgress {
+    std::string achievement_id;
+    std::int64_t current, target;
+};
 enum class UnlockResult { unlocked, already_unlocked, unsupported };
 struct GameProgress {
     std::string game_id, title, platform, artwork;
@@ -92,10 +96,16 @@ public:
     void import_metadata(const MetadataCatalog& catalog);
     // Completed sessions are immutable, idempotent and profile-scoped.
     void record_session(const PlayedSession& session);
+    // Validate native session context before accepting callbacks.
+    bool can_start_native_session(const std::string& profile,const std::string& game,const std::string& source) const;
+    // Monotonic, fixed-target counters from trusted adapters; never unlock automatically.
+    bool record_native_progress(const std::string& profile,const std::string& game,const std::string& source,
+        const std::string& achievement,std::int64_t current,std::int64_t target);
+    std::vector<CounterProgress> progress(const std::string& profile,const std::string& game) const;
     // Only trusted engine adapters may call this; never expose it to portal clients.
     UnlockResult record_native_unlock(const std::string& profile_id,
         const std::string& game_id, const std::string& source,
-        const std::string& achievement_id, std::int64_t unix_seconds);
+        const std::string& achievement_id, std::int64_t unix_seconds, Unlock* committed = nullptr);
     std::vector<Unlock> history(const std::string& profile_id) const;
     std::vector<GameProgress> games(const std::string& profile_id) const;
 private:

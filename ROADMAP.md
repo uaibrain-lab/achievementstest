@@ -21,7 +21,9 @@ Status: implementation started 2026-12-13. Code presence is not hardware validat
 - [ ] Authorized or independently authored PS2/Switch unlock rules and bounded evaluator.
 - [x] Played-game history without unlocks and idempotent completed-session time storage.
 - [x] Profile enumeration, rename and local avatar selection APIs.
-- [ ] Live session recovery, partial progress and actual host lifecycle hooks.
+- [x] Native fixed-target monotonic counter storage (schema v4); reaching target never awards without engine event.
+- [x] Session coordinator with monotonic active time, pause/resume/finish, retryable close and stale-token rejection; test source.
+- [ ] Crash recovery for live sessions, counter export/restore, native counter mapping and actual host lifecycle hooks.
 - [x] Versioned .araraprofile stream codec and transactional local progress restore; idempotent merge, existing records win, conflicting sessions reject, no imported engine capability.
 - [ ] Portal/UI preview, atomic external-file write, avatar/asset/save/session-Pulse packaging, integrity verification and actual cross-console test.
 
@@ -29,8 +31,10 @@ Status: implementation started 2026-12-13. Code presence is not hardware validat
 - [ ] Xenia: native XDBF/SPA/GPD catalog and unlock callback; test actual game.
 - [ ] GoW III: native trophy parsing and syscall/event bridge; test actual game.
 - [ ] XBSX2: offline catalog and authorized/local rule evaluation against exact game revision.
-- [ ] Bind session/profile to trusted adapter; reject stale events after stop or profile switch.
-- [ ] Preserve progress across Pulse/save states; no duplicate notifications.
+- [x] Native session context binding and generation-based rejection in independent service.
+- [ ] Wire actual trusted adapters and worker dispatch in launcher; drain accepted callbacks before pause/stop.
+- [x] Durable commit-before-notify, bounded profile-scoped queue, duplicate suppression and explicit overflow count.
+- [ ] Pulse/save-state host integration and real-game validation.
 
 ## P1 — UX and portal
 - [ ] Launcher profile and achievement hub, installed and uninstalled games.

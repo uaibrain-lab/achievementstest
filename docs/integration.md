@@ -22,3 +22,6 @@ See docs/profile.md. Restore is explicit and local-only, never an engine unlock 
 
 ## Persistent images (schema v3)
 See docs/images.md. Images are app-local database blobs independent of game installation. Host decodes approved images to bounded RGBA8 before insertion, uses opaque asset keys only, and loads through Store::image. Catalog refreshes with empty artwork/icon preserve existing references. Current profile backup v1 is still text-only; image transfer remains pending.
+
+## Native session service (schema v4)
+See docs/sessions.md. Use one long-lived SessionService, not a new instance per game. Native callbacks must be serialized on an I/O worker, carry the captured token and stable definition ID, and be drained before pause/finish. The notification consumer only receives newly committed unlock snapshots. No emulator/launcher is wired yet.
