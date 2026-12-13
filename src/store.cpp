@@ -220,10 +220,9 @@ void Store::rename_profile(const std::string& id,const std::string& name){
     Statement q(impl_->db,"UPDATE profiles SET name=? WHERE id=?");q.bind(1,name);q.bind(2,id);q.run();
     if(!sqlite3_changes(impl_->db))throw std::invalid_argument("unknown profile");
 }
-std::string Store::put_image(const Image& img){
+namespace {
+std::string put_image_locked(sqlite3* db,const Image& img){
     validate_image(img);
-    std::lock_guard<std::mutex> lock(impl_->mutex);
-    auto db=impl_->db;Transaction tx(db);
     // Exact byte deduplication, scoped to same dimensions; no hash collision risk.
     std::string existing;
     {
@@ -231,7 +230,7 @@ std::string Store::put_image(const Image& img){
         q.bind(1,img.width);q.bind(2,img.height);q.blob(3,img.rgba);
         if(q.row())existing=q.str(0);
     }
-    if(!existing.empty()){tx.commit();return existing;}
+    if(!existing.empty())return existing;
     {
         Statement q(db,"SELECT COALESCE(SUM(length(rgba)),0) FROM images");
         if(!q.row()||q.num(0)>max_image_bytes-static_cast<std::int64_t>(img.rgba.size()))
@@ -245,6 +244,13 @@ std::string Store::put_image(const Image& img){
     }
     Statement q(db,"INSERT INTO images(key,width,height,rgba) VALUES(?,?,?,?)");
     q.bind(1,key);q.bind(2,img.width);q.bind(3,img.height);q.blob(4,img.rgba);q.run();
+    return key;
+}
+}
+std::string Store::put_image(const Image& img){
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    Transaction tx(impl_->db);
+    auto key=put_image_locked(impl_->db,img);
     tx.commit();return key;
 }
 std::optional<Image> Store::image(const std::string& key) const{
@@ -408,31 +414,45 @@ ProfileSnapshot Store::export_profile(const std::string& p) const{
     auto db=impl_->db;
     Transaction tx(db);
     ProfileSnapshot out;out.profile_id=p;
+    std::set<std::string> collected_assets;
+    std::size_t asset_bytes=0;
+    auto collect=[&](const std::string& key)->std::string{
+        // Old unverified display strings are not portable asset references.
+        if(!asset_key(key))return {};
+        if(collected_assets.count(key))return key;
+        Statement q(db,"SELECT width,height,rgba FROM images WHERE key=?");q.bind(1,key);
+        if(!q.row())throw std::runtime_error("missing referenced image");
+        Image img{static_cast<int>(q.num(0)),static_cast<int>(q.num(1)),q.blob(2)};
+        validate_image(img);
+        if(img.rgba.size()>48u*1024u*1024u-asset_bytes)throw std::runtime_error("profile image export exceeds 48 MiB");
+        asset_bytes+=img.rgba.size();collected_assets.insert(key);
+        out.assets.push_back({key,std::move(img)});return key;
+    };
     {
-        Statement q(db,"SELECT name FROM profiles WHERE id=?");q.bind(1,p);
+        Statement q(db,"SELECT name,avatar FROM profiles WHERE id=?");q.bind(1,p);
         if(!q.row())throw std::invalid_argument("unknown profile");
-        out.name=q.str(0);
+        out.name=q.str(0);out.avatar=collect(q.str(1));
     }
     // Only titles actually played or earned, never the entire installed library.
-    const char* related="SELECT game_id FROM unlocks WHERE profile_id=? UNION SELECT game_id FROM all_play WHERE profile_id=?";
+    const char* related="SELECT game_id FROM unlocks WHERE profile_id=? UNION SELECT game_id FROM all_play WHERE profile_id=? UNION SELECT game_id FROM counters WHERE profile_id=?";
     {
-        auto sql=std::string("SELECT id,platform,title FROM games WHERE id IN (")+related+") ORDER BY id";
-        Statement q(db,sql.c_str());q.bind(1,p);q.bind(2,p);
-        while(q.row())out.catalog.games.push_back({q.str(0),q.str(1),q.str(2),""});
+        auto sql=std::string("SELECT id,platform,title,artwork FROM games WHERE id IN (")+related+") ORDER BY id";
+        Statement q(db,sql.c_str());q.bind(1,p);q.bind(2,p);q.bind(3,p);
+        while(q.row())out.catalog.games.push_back({q.str(0),q.str(1),q.str(2),collect(q.str(3))});
     }
     {
         auto sql=std::string("SELECT platform,kind,value,game_id FROM game_aliases WHERE game_id IN (")+related+") ORDER BY platform,kind,value";
-        Statement q(db,sql.c_str());q.bind(1,p);q.bind(2,p);
+        Statement q(db,sql.c_str());q.bind(1,p);q.bind(2,p);q.bind(3,p);
         while(q.row())out.catalog.aliases.push_back({q.str(0),q.str(1),q.str(2),q.str(3)});
     }
     {
-        auto sql=std::string("SELECT game_id,id,source,title,description,tier,points,secret FROM definitions WHERE game_id IN (")+related+") ORDER BY game_id,id";
-        Statement q(db,sql.c_str());q.bind(1,p);q.bind(2,p);
-        while(q.row())out.catalog.definitions.push_back({q.str(0),q.str(1),q.str(2),q.str(3),q.str(4),"",q.str(5),static_cast<int>(q.num(6)),q.num(7)!=0,false});
+        auto sql=std::string("SELECT game_id,id,source,title,description,tier,points,secret,icon FROM definitions WHERE game_id IN (")+related+") ORDER BY game_id,id";
+        Statement q(db,sql.c_str());q.bind(1,p);q.bind(2,p);q.bind(3,p);
+        while(q.row())out.catalog.definitions.push_back({q.str(0),q.str(1),q.str(2),q.str(3),q.str(4),collect(q.str(8)),q.str(5),static_cast<int>(q.num(6)),q.num(7)!=0,false});
     }
     {
-        Statement q(db,"SELECT game_id,achievement_id,title,tier,unlocked_at,points FROM unlocks WHERE profile_id=? ORDER BY game_id,achievement_id");
-        q.bind(1,p);while(q.row())out.unlocks.push_back({q.str(0),q.str(1),q.str(2),q.str(3),"",q.num(4),static_cast<int>(q.num(5))});
+        Statement q(db,"SELECT game_id,achievement_id,title,tier,unlocked_at,points,icon FROM unlocks WHERE profile_id=? ORDER BY game_id,achievement_id");
+        q.bind(1,p);while(q.row())out.unlocks.push_back({q.str(0),q.str(1),q.str(2),q.str(3),collect(q.str(6)),q.num(4),static_cast<int>(q.num(5))});
     }
     {
         Statement q(db,"SELECT id,game_id,started_at,active_seconds FROM played_sessions WHERE profile_id=? ORDER BY id");
@@ -442,6 +462,10 @@ ProfileSnapshot Store::export_profile(const std::string& p) const{
         Statement q(db,"SELECT l.origin,l.game_id,l.seconds,l.launches,l.last_played FROM legacy_play l JOIN legacy_origins o ON o.origin=l.origin WHERE o.profile_id=? ORDER BY l.origin,l.game_id");
         q.bind(1,p);while(q.row())out.legacy.push_back({q.str(0),q.str(1),q.num(2),q.num(3),q.num(4)});
     }
+    {
+        Statement q(db,"SELECT game_id,achievement_id,current,target FROM counters WHERE profile_id=? ORDER BY game_id,achievement_id");
+        q.bind(1,p);while(q.row())out.counters.push_back({q.str(0),q.str(1),q.num(2),q.num(3)});
+    }
     tx.commit();return out;
 }
 ImportSummary Store::import_profile(const ProfileSnapshot& data){
@@ -449,16 +473,31 @@ ImportSummary Store::import_profile(const ProfileSnapshot& data){
     auto bounded=[](const std::string& v){if(v.size()>16384||v.find('\0')!=std::string::npos)throw std::invalid_argument("invalid profile text");};
     constexpr std::size_t max_records=500000;
     std::size_t count=0;
-    for(auto n:{data.catalog.games.size(),data.catalog.aliases.size(),data.catalog.definitions.size(),data.unlocks.size(),data.sessions.size(),data.legacy.size()}){
+    for(auto n:{data.catalog.games.size(),data.catalog.aliases.size(),data.catalog.definitions.size(),data.unlocks.size(),data.sessions.size(),data.legacy.size(),data.assets.size(),data.counters.size()}){
         if(n>max_records-count)throw std::invalid_argument("too many profile records");count+=n;
     }
+    std::set<std::string> asset_ids,used_assets;
+    std::size_t asset_bytes=0;
+    for(const auto& a:data.assets){
+        validate_image(a.image);
+        if(!asset_key(a.key)||!asset_ids.insert(a.key).second||a.image.rgba.size()>48u*1024u*1024u-asset_bytes)
+            throw std::invalid_argument("invalid backup image");
+        asset_bytes+=a.image.rgba.size();
+    }
+    auto ref=[&](const std::string& key){
+        if(key.empty())return;
+        if(!asset_ids.count(key))throw std::invalid_argument("missing backup image reference");
+        used_assets.insert(key);
+    };
+    ref(data.avatar);
     std::map<std::string,std::string> game_ids;
     std::set<std::pair<std::string,std::string>> def_ids,unlock_ids;
     std::set<std::tuple<std::string,std::string,std::string>> alias_ids;
     std::set<std::string> session_ids;
     for(const auto& g:data.catalog.games){
         required(g.id);required(g.platform);required(g.title);
-        if(!g.artwork.empty()||!game_ids.emplace(g.id,g.platform).second)throw std::invalid_argument("invalid backup game");
+        ref(g.artwork);
+        if(!game_ids.emplace(g.id,g.platform).second)throw std::invalid_argument("invalid backup game");
     }
     for(const auto& a:data.catalog.aliases){
         required(a.platform);required(a.game_id);auto v=normalized_alias(a.kind,a.value);
@@ -467,38 +506,64 @@ ImportSummary Store::import_profile(const ProfileSnapshot& data){
     }
     for(const auto& d:data.catalog.definitions){
         required(d.id);required(d.source);required(d.title);bounded(d.description);bounded(d.tier);
-        if(d.native_event||!d.icon.empty()||d.points<0||!game_ids.count(d.game_id)||!def_ids.emplace(d.game_id,d.id).second)throw std::invalid_argument("invalid backup definition");
+        ref(d.icon);
+        if(d.native_event||d.points<0||!game_ids.count(d.game_id)||!def_ids.emplace(d.game_id,d.id).second)throw std::invalid_argument("invalid backup definition");
     }
     for(const auto& u:data.unlocks){
         required(u.title);bounded(u.tier);
-        if(!u.icon.empty()||u.points<0||u.unlocked_at<=0||!def_ids.count({u.game_id,u.achievement_id})||!unlock_ids.emplace(u.game_id,u.achievement_id).second)throw std::invalid_argument("invalid backup unlock");
+        ref(u.icon);
+        if(u.points<0||u.unlocked_at<=0||!def_ids.count({u.game_id,u.achievement_id})||!unlock_ids.emplace(u.game_id,u.achievement_id).second)throw std::invalid_argument("invalid backup unlock");
     }
     for(const auto& p:data.sessions){
         required(p.id);
         if(p.profile_id!=data.profile_id||!game_ids.count(p.game_id)||p.started_at<=0||p.active_seconds<0||p.active_seconds>31536000||!session_ids.insert(p.id).second)throw std::invalid_argument("invalid backup session");
     }
+    std::set<std::pair<std::string,std::string>> counter_ids;
+    for(const auto& c:data.counters)
+        if(c.current<0||c.target<=0||c.current>c.target||!def_ids.count({c.game_id,c.achievement_id})||
+           !counter_ids.emplace(c.game_id,c.achievement_id).second)
+            throw std::invalid_argument("invalid backup counter");
+    if(used_assets!=asset_ids)throw std::invalid_argument("unreferenced backup image");
+    for(const auto& l:data.legacy)if(!game_ids.count(l.game_id))throw std::invalid_argument("foreign legacy game");
     std::lock_guard<std::mutex> lock(impl_->mutex);
     auto db=impl_->db;Transaction tx(db);ImportSummary result;
+    // Never trust a foreign asset key to identify existing local bytes.
+    std::map<std::string,std::string> remap;
+    for(const auto& a:data.assets)remap.emplace(a.key,put_image_locked(db,a.image));
+    auto local=[&](const std::string& key){return key.empty()?std::string{}:remap.at(key);};
     {
         Statement q(db,"INSERT INTO profiles(id,name) VALUES(?,?) ON CONFLICT(id) DO NOTHING");
         q.bind(1,data.profile_id);q.bind(2,data.name);q.run();result.created_profile=sqlite3_changes(db)!=0;
     }
+    if(result.created_profile&&!data.avatar.empty()){
+        Statement q(db,"UPDATE profiles SET avatar=? WHERE id=?");q.bind(1,local(data.avatar));q.bind(2,data.profile_id);q.run();
+    }
     for(const auto& g:data.catalog.games){
         Statement q(db,"SELECT platform FROM games WHERE id=?");q.bind(1,g.id);
         if(q.row()){if(q.str(0)!=g.platform)throw std::invalid_argument("backup game platform conflict");}
-        else write_game(db,g);
+        else {auto copy=g;copy.artwork=local(g.artwork);write_game(db,copy);}
+        if(!g.artwork.empty()){
+            Statement a(db,"UPDATE games SET artwork=? WHERE id=? AND artwork=''");a.bind(1,local(g.artwork));a.bind(2,g.id);a.run();
+        }
     }
     // User backup aliases are deliberately not trusted for automatic game matching.
     // The host's verified catalog/native adapter restores those mappings.
     for(const auto& d:data.catalog.definitions){
         Statement q(db,"SELECT source FROM definitions WHERE game_id=? AND id=?");q.bind(1,d.game_id);q.bind(2,d.id);
         if(q.row()){if(q.str(0)!=d.source)throw std::invalid_argument("backup definition source conflict");}
-        else write_definition(db,d,true);
+        else {auto copy=d;copy.icon=local(d.icon);write_definition(db,copy,true);}
+        if(!d.icon.empty()){
+            Statement a(db,"UPDATE definitions SET icon=? WHERE game_id=? AND id=? AND icon=''");a.bind(1,local(d.icon));a.bind(2,d.game_id);a.bind(3,d.id);a.run();
+        }
     }
     for(const auto& u:data.unlocks){
         Statement q(db,"INSERT INTO unlocks(profile_id,game_id,achievement_id,unlocked_at,title,tier,icon,points) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(profile_id,game_id,achievement_id) DO NOTHING");
-        q.bind(1,data.profile_id);q.bind(2,u.game_id);q.bind(3,u.achievement_id);q.bind(4,u.unlocked_at);q.bind(5,u.title);q.bind(6,u.tier);q.bind(7,u.icon);q.bind(8,u.points);q.run();
+        q.bind(1,data.profile_id);q.bind(2,u.game_id);q.bind(3,u.achievement_id);q.bind(4,u.unlocked_at);q.bind(5,u.title);q.bind(6,u.tier);q.bind(7,local(u.icon));q.bind(8,u.points);q.run();
         result.new_unlocks+=sqlite3_changes(db)!=0;
+        if(!u.icon.empty()){
+            Statement a(db,"UPDATE unlocks SET icon=? WHERE profile_id=? AND game_id=? AND achievement_id=? AND icon=''");
+            a.bind(1,local(u.icon));a.bind(2,data.profile_id);a.bind(3,u.game_id);a.bind(4,u.achievement_id);a.run();
+        }
     }
     for(const auto& p:data.sessions){
         Statement q(db,"SELECT game_id,started_at,active_seconds FROM played_sessions WHERE profile_id=? AND id=?");q.bind(1,p.profile_id);q.bind(2,p.id);
@@ -508,6 +573,12 @@ ImportSummary Store::import_profile(const ProfileSnapshot& data){
             Statement insert(db,"INSERT INTO played_sessions(id,profile_id,game_id,started_at,active_seconds) VALUES(?,?,?,?,?)");
             insert.bind(1,p.id);insert.bind(2,p.profile_id);insert.bind(3,p.game_id);insert.bind(4,p.started_at);insert.bind(5,p.active_seconds);insert.run();++result.new_sessions;
         }
+    }
+    // Data-only counters never grant a trophy or enable a definition.
+    // Existing target wins on mismatch; compatible progress merges by maximum.
+    for(const auto& c:data.counters){
+        Statement q(db,"INSERT INTO counters(profile_id,game_id,achievement_id,current,target) VALUES(?,?,?,?,?) ON CONFLICT(profile_id,game_id,achievement_id) DO UPDATE SET current=MAX(counters.current,excluded.current) WHERE counters.target=excluded.target");
+        q.bind(1,data.profile_id);q.bind(2,c.game_id);q.bind(3,c.achievement_id);q.bind(4,c.current);q.bind(5,c.target);q.run();
     }
     write_legacy(db,data.profile_id,data.legacy);
     tx.commit();return result;

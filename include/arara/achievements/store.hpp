@@ -48,6 +48,8 @@ struct LegacyPlay {
     std::string origin,game_id;
     std::int64_t seconds=0,launches=0,last_played=0;
 };
+struct ProfileAsset {std::string key;Image image;};
+struct ProfileCounter {std::string game_id,achievement_id;std::int64_t current,target;};
 // Portable snapshot contains only local progress and data-only metadata.
 struct ProfileSnapshot {
     std::string profile_id, name;
@@ -55,6 +57,9 @@ struct ProfileSnapshot {
     std::vector<Unlock> unlocks;
     std::vector<PlayedSession> sessions;
     std::vector<LegacyPlay> legacy;
+    std::string avatar;
+    std::vector<ProfileAsset> assets;
+    std::vector<ProfileCounter> counters;
 };
 struct ImportSummary {
     bool created_profile = false;

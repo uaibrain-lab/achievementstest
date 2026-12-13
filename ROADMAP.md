@@ -16,7 +16,8 @@ Status: implementation started 2026-12-13. Code presence is not hardware validat
 - [x] Maintainer-only RA acquisition client using documented PS2 index/hash and extended-detail endpoints; paginated index, request budget, resumable sanitized cache, atomic final package, synthetic tests authored.
 - [ ] Execute real acquisition with maintainer API key, verify real response coverage, signed or pinned package integrity, revision/rollback policy and host import wiring.
 - [x] Durable local RGBA image store, exact deduplication, bounded storage, avatar/game/trophy attachment and history backfill; schema v3 and test source.
-- [ ] Authorized artwork acquisition, host image decoding/resizing, profile asset transfer and renderer hookup.
+- [x] Profile backup v3 transfers referenced normalized artwork, historical icons, avatars and counters, with transactional local asset remapping and CRC32 corruption check.
+- [ ] Authorized artwork acquisition, host image decoding/resizing and renderer hookup.
 - [ ] Precollect authorized metadata; no user login, no runtime API dependency.
 - [x] Initial bounded local PS2 scalar predicate evaluator, consecutive-frame conditions and false-to-true arming; separate rule IDs and read-only memory sampling.
 - [ ] Actual authorized/independently authored rule sets, verified revision mappings, richer rule semantics, save-state/reset behavior and Switch evaluator.
@@ -24,9 +25,9 @@ Status: implementation started 2026-12-13. Code presence is not hardware validat
 - [x] Profile enumeration, rename and local avatar selection APIs.
 - [x] Native fixed-target monotonic counter storage (schema v4); reaching target never awards without engine event.
 - [x] Session coordinator with monotonic active time, pause/resume/finish, retryable close and stale-token rejection; test source.
-- [ ] Crash recovery for live sessions, counter export/restore, native counter mapping and actual host lifecycle hooks.
+- [ ] Crash recovery for live sessions, native counter target reconciliation and actual host lifecycle hooks.
 - [x] Versioned .araraprofile stream codec and transactional local progress restore; idempotent merge, existing records win, conflicting sessions reject, no imported engine capability.
-- [ ] Portal/UI preview, atomic external-file write, avatar/asset/save/session-Pulse packaging, integrity verification and actual cross-console test.
+- [ ] Portal/UI preview, atomic external-file write, save/session-Pulse packaging, stronger integrity options and actual cross-console test.
 
 ## P1 — Engine integration
 - [x] Xenia SPA/GPD metadata and confirmed native earn-request hook in isolated engine branch; optional callback ABI and host-side bounded adapter with title/XUID binding, fixture test source.
