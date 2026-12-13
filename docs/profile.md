@@ -1,0 +1,8 @@
+# Portable local profiles
+Store::export_profile captures a transactionally consistent snapshot of one stable profile ID, including played and earned titles (even uninstalled), all known data-only definitions for those titles, earned records, completed sessions, and advisory aliases. No installed flags, engine authorization, paths, saves, avatars, or image bytes are included in v1. The host must assign globally unique profile/session IDs.
+
+write_profile / read_profile use ARARAPROFILE-1, fixed little-endian u64 lengths and integers, UTF-8 text, bounded 64 MiB / 500k records / 16 KiB text. No SQL, archive extraction or executable content. A backup is editable and is not proof of a legitimate unlock; local progress is intentionally separate from official services.
+
+Store::import_profile merges only the embedded stable profile ID. Host must preview and explicitly confirm before restore. Existing profile name, game metadata, definitions, unlock records and install state are unchanged. Missing definitions are display-only, missing games uninstalled. Existing unlock wins on duplicate, same session is idempotent, conflicting sessions and platform/source conflicts abort the whole transaction. Alias records are not installed from an untrusted profile; the verified catalog or native adapter restores mappings. No unlock notification on restore. Untrusted assets are excluded; no path dereference.
+
+Host must write to a temporary file then atomically replace destination, offer export outside app-local storage, and protect the portal using explicit local authorization. Integrity digest, avatars, images, optional saves and Pulse snapshots, UI preview, and cross-console validation remain separate gates. No official ranking or account synchronization.

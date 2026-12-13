@@ -34,6 +34,17 @@ struct PlayedSession {
     std::string id, profile_id, game_id;
     std::int64_t started_at, active_seconds;
 };
+// Portable snapshot contains only local progress and data-only metadata.
+struct ProfileSnapshot {
+    std::string profile_id, name;
+    MetadataCatalog catalog;
+    std::vector<Unlock> unlocks;
+    std::vector<PlayedSession> sessions;
+};
+struct ImportSummary {
+    bool created_profile = false;
+    std::size_t new_unlocks = 0, new_sessions = 0;
+};
 enum class UnlockResult { unlocked, already_unlocked, unsupported };
 struct GameProgress {
     std::string game_id, title, platform, artwork;
@@ -48,6 +59,10 @@ public:
     ~Store();
     Store(const Store&) = delete;
     Store& operator=(const Store&) = delete;
+    ProfileSnapshot export_profile(const std::string& profile_id) const;
+    // Explicit user-confirmed restore. Only merges the same stable profile ID.
+    // Existing records win; conflicting session identities reject the entire import.
+    ImportSummary import_profile(const ProfileSnapshot& snapshot);
     void create_profile(const std::string& id, const std::string& name);
     void upsert_game(const Game& game);
     void set_installed(const std::string& game_id, bool installed);

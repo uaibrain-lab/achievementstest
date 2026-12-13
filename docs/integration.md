@@ -16,3 +16,6 @@ Completed played sessions are recorded independently of unlocks, with stable pro
 
 ## Offline metadata package v1
 See docs/catalog.md for the developer-side workflow. The bounded parser returns typed metadata; it never enables native events. Package provenance is an assertion, not cryptographic verification. The launcher must accept only approved packages and enforce revision/integrity before calling Store::import_metadata. No player credentials or network are needed to parse/import a package.
+
+## Portable profiles v1
+See docs/profile.md. Restore is explicit and local-only, never an engine unlock event, and never enqueues achievement toasts. Existing records and trusted native definitions win; profile alias records are advisory and are not installed by restore. Do not expose import as an unauthenticated portal endpoint.

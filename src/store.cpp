@@ -3,6 +3,9 @@
 #include <mutex>
 #include <stdexcept>
 #include <limits>
+#include <set>
+#include <map>
+#include <tuple>
 namespace arara::achievements {
 namespace {
 [[noreturn]] void fail(sqlite3* db) { throw std::runtime_error(sqlite3_errmsg(db)); }
@@ -190,6 +193,111 @@ UnlockResult Store::record_native_unlock(const std::string& p,const std::string&
     Statement q(db,"SELECT 1 FROM unlocks u JOIN definitions d ON d.game_id=u.game_id AND d.id=u.achievement_id WHERE u.profile_id=? AND u.game_id=? AND u.achievement_id=? AND d.source=? AND d.native_event=1");
     q.bind(1,p);q.bind(2,g);q.bind(3,a);q.bind(4,source);
     return q.row()?UnlockResult::already_unlocked:UnlockResult::unsupported;
+}
+ProfileSnapshot Store::export_profile(const std::string& p) const{
+    required(p);
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    auto db=impl_->db;
+    Transaction tx(db);
+    ProfileSnapshot out;out.profile_id=p;
+    {
+        Statement q(db,"SELECT name FROM profiles WHERE id=?");q.bind(1,p);
+        if(!q.row())throw std::invalid_argument("unknown profile");
+        out.name=q.str(0);
+    }
+    // Only titles actually played or earned, never the entire installed library.
+    const char* related="SELECT game_id FROM unlocks WHERE profile_id=? UNION SELECT game_id FROM played_sessions WHERE profile_id=?";
+    {
+        auto sql=std::string("SELECT id,platform,title FROM games WHERE id IN (")+related+") ORDER BY id";
+        Statement q(db,sql.c_str());q.bind(1,p);q.bind(2,p);
+        while(q.row())out.catalog.games.push_back({q.str(0),q.str(1),q.str(2),""});
+    }
+    {
+        auto sql=std::string("SELECT platform,kind,value,game_id FROM game_aliases WHERE game_id IN (")+related+") ORDER BY platform,kind,value";
+        Statement q(db,sql.c_str());q.bind(1,p);q.bind(2,p);
+        while(q.row())out.catalog.aliases.push_back({q.str(0),q.str(1),q.str(2),q.str(3)});
+    }
+    {
+        auto sql=std::string("SELECT game_id,id,source,title,description,tier,points,secret FROM definitions WHERE game_id IN (")+related+") ORDER BY game_id,id";
+        Statement q(db,sql.c_str());q.bind(1,p);q.bind(2,p);
+        while(q.row())out.catalog.definitions.push_back({q.str(0),q.str(1),q.str(2),q.str(3),q.str(4),"",q.str(5),static_cast<int>(q.num(6)),q.num(7)!=0,false});
+    }
+    {
+        Statement q(db,"SELECT game_id,achievement_id,title,tier,unlocked_at,points FROM unlocks WHERE profile_id=? ORDER BY game_id,achievement_id");
+        q.bind(1,p);while(q.row())out.unlocks.push_back({q.str(0),q.str(1),q.str(2),q.str(3),"",q.num(4),static_cast<int>(q.num(5))});
+    }
+    {
+        Statement q(db,"SELECT id,game_id,started_at,active_seconds FROM played_sessions WHERE profile_id=? ORDER BY id");
+        q.bind(1,p);while(q.row())out.sessions.push_back({q.str(0),p,q.str(1),q.num(2),q.num(3)});
+    }
+    tx.commit();return out;
+}
+ImportSummary Store::import_profile(const ProfileSnapshot& data){
+    required(data.profile_id);required(data.name);
+    auto bounded=[](const std::string& v){if(v.size()>16384||v.find('\0')!=std::string::npos)throw std::invalid_argument("invalid profile text");};
+    constexpr std::size_t max_records=500000;
+    std::size_t count=0;
+    for(auto n:{data.catalog.games.size(),data.catalog.aliases.size(),data.catalog.definitions.size(),data.unlocks.size(),data.sessions.size()}){
+        if(n>max_records-count)throw std::invalid_argument("too many profile records");count+=n;
+    }
+    std::map<std::string,std::string> game_ids;
+    std::set<std::pair<std::string,std::string>> def_ids,unlock_ids;
+    std::set<std::tuple<std::string,std::string,std::string>> alias_ids;
+    std::set<std::string> session_ids;
+    for(const auto& g:data.catalog.games){
+        required(g.id);required(g.platform);required(g.title);
+        if(!g.artwork.empty()||!game_ids.emplace(g.id,g.platform).second)throw std::invalid_argument("invalid backup game");
+    }
+    for(const auto& a:data.catalog.aliases){
+        required(a.platform);required(a.game_id);auto v=normalized_alias(a.kind,a.value);
+        auto g=game_ids.find(a.game_id);
+        if(g==game_ids.end()||g->second!=a.platform||!alias_ids.emplace(a.platform,a.kind,v).second)throw std::invalid_argument("invalid backup alias");
+    }
+    for(const auto& d:data.catalog.definitions){
+        required(d.id);required(d.source);required(d.title);bounded(d.description);bounded(d.tier);
+        if(d.native_event||!d.icon.empty()||d.points<0||!game_ids.count(d.game_id)||!def_ids.emplace(d.game_id,d.id).second)throw std::invalid_argument("invalid backup definition");
+    }
+    for(const auto& u:data.unlocks){
+        required(u.title);bounded(u.tier);
+        if(!u.icon.empty()||u.points<0||u.unlocked_at<=0||!def_ids.count({u.game_id,u.achievement_id})||!unlock_ids.emplace(u.game_id,u.achievement_id).second)throw std::invalid_argument("invalid backup unlock");
+    }
+    for(const auto& p:data.sessions){
+        required(p.id);
+        if(p.profile_id!=data.profile_id||!game_ids.count(p.game_id)||p.started_at<=0||p.active_seconds<0||p.active_seconds>31536000||!session_ids.insert(p.id).second)throw std::invalid_argument("invalid backup session");
+    }
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    auto db=impl_->db;Transaction tx(db);ImportSummary result;
+    {
+        Statement q(db,"INSERT INTO profiles(id,name) VALUES(?,?) ON CONFLICT(id) DO NOTHING");
+        q.bind(1,data.profile_id);q.bind(2,data.name);q.run();result.created_profile=sqlite3_changes(db)!=0;
+    }
+    for(const auto& g:data.catalog.games){
+        Statement q(db,"SELECT platform FROM games WHERE id=?");q.bind(1,g.id);
+        if(q.row()){if(q.str(0)!=g.platform)throw std::invalid_argument("backup game platform conflict");}
+        else write_game(db,g);
+    }
+    // User backup aliases are deliberately not trusted for automatic game matching.
+    // The host's verified catalog/native adapter restores those mappings.
+    for(const auto& d:data.catalog.definitions){
+        Statement q(db,"SELECT source FROM definitions WHERE game_id=? AND id=?");q.bind(1,d.game_id);q.bind(2,d.id);
+        if(q.row()){if(q.str(0)!=d.source)throw std::invalid_argument("backup definition source conflict");}
+        else write_definition(db,d,true);
+    }
+    for(const auto& u:data.unlocks){
+        Statement q(db,"INSERT INTO unlocks(profile_id,game_id,achievement_id,unlocked_at,title,tier,icon,points) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(profile_id,game_id,achievement_id) DO NOTHING");
+        q.bind(1,data.profile_id);q.bind(2,u.game_id);q.bind(3,u.achievement_id);q.bind(4,u.unlocked_at);q.bind(5,u.title);q.bind(6,u.tier);q.bind(7,u.icon);q.bind(8,u.points);q.run();
+        result.new_unlocks+=sqlite3_changes(db)!=0;
+    }
+    for(const auto& p:data.sessions){
+        Statement q(db,"SELECT game_id,started_at,active_seconds FROM played_sessions WHERE profile_id=? AND id=?");q.bind(1,p.profile_id);q.bind(2,p.id);
+        if(q.row()){
+            if(q.str(0)!=p.game_id||q.num(1)!=p.started_at||q.num(2)!=p.active_seconds)throw std::invalid_argument("backup session conflict");
+        }else{
+            Statement insert(db,"INSERT INTO played_sessions(id,profile_id,game_id,started_at,active_seconds) VALUES(?,?,?,?,?)");
+            insert.bind(1,p.id);insert.bind(2,p.profile_id);insert.bind(3,p.game_id);insert.bind(4,p.started_at);insert.bind(5,p.active_seconds);insert.run();++result.new_sessions;
+        }
+    }
+    tx.commit();return result;
 }
 std::vector<Unlock> Store::history(const std::string& p) const {
     std::lock_guard<std::mutex> lock(impl_->mutex);

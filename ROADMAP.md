@@ -18,7 +18,8 @@ Status: implementation started 2026-12-13. Code presence is not hardware validat
 - [ ] Authorized or independently authored PS2/Switch unlock rules and bounded evaluator.
 - [x] Played-game history without unlocks and idempotent completed-session time storage.
 - [ ] Profile metadata, live session recovery, partial progress and actual host lifecycle hooks.
-- [ ] Versioned export/import with validation and non-destructive merge.
+- [x] Versioned .araraprofile stream codec and transactional local progress restore; idempotent merge, existing records win, conflicting sessions reject, no imported engine capability.
+- [ ] Portal/UI preview, atomic external-file write, avatar/asset/save/session-Pulse packaging, integrity verification and actual cross-console test.
 
 ## P1 — Engine integration
 - [ ] Xenia: native XDBF/SPA/GPD catalog and unlock callback; test actual game.
