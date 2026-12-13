@@ -19,3 +19,6 @@ See docs/catalog.md for the developer-side workflow. The bounded parser returns 
 
 ## Portable profiles v1
 See docs/profile.md. Restore is explicit and local-only, never an engine unlock event, and never enqueues achievement toasts. Existing records and trusted native definitions win; profile alias records are advisory and are not installed by restore. Do not expose import as an unauthenticated portal endpoint.
+
+## Persistent images (schema v3)
+See docs/images.md. Images are app-local database blobs independent of game installation. Host decodes approved images to bounded RGBA8 before insertion, uses opaque asset keys only, and loads through Store::image. Catalog refreshes with empty artwork/icon preserve existing references. Current profile backup v1 is still text-only; image transfer remains pending.

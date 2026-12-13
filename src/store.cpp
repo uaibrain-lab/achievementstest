@@ -26,6 +26,15 @@ public:
         if(sqlite3_bind_text(s_,i,v.data(),static_cast<int>(v.size()),SQLITE_TRANSIENT)!=SQLITE_OK)fail(db_);
     }
     void bind(int i,std::int64_t v){if(sqlite3_bind_int64(s_,i,v)!=SQLITE_OK)fail(db_);}
+    void blob(int i,const std::vector<std::uint8_t>& v){
+        if(v.size()>static_cast<std::size_t>(std::numeric_limits<int>::max()))throw std::invalid_argument("blob too large");
+        if(sqlite3_bind_blob(s_,i,v.data(),static_cast<int>(v.size()),SQLITE_TRANSIENT)!=SQLITE_OK)fail(db_);
+    }
+    std::vector<std::uint8_t> blob(int i) const{
+        auto p=static_cast<const std::uint8_t*>(sqlite3_column_blob(s_,i));
+        auto n=sqlite3_column_bytes(s_,i);
+        return n>0&&p?std::vector<std::uint8_t>(p,p+n):std::vector<std::uint8_t>();
+    }
     bool row(){int r=sqlite3_step(s_);if(r==SQLITE_ROW)return true;if(r==SQLITE_DONE)return false;fail(db_);}
     void run(){if(row())throw std::runtime_error("unexpected result row");}
     std::string str(int i) const {auto p=sqlite3_column_text(s_,i);return p?std::string(reinterpret_cast<const char*>(p),sqlite3_column_bytes(s_,i)):std::string();}
@@ -81,7 +90,7 @@ struct Store::Impl {
             Transaction migration(db);
             int version;
             {Statement s(db,"PRAGMA user_version");if(!s.row())throw std::runtime_error("missing schema version");version=static_cast<int>(s.num(0));}
-            if(version>2)throw std::runtime_error("unsupported newer achievement schema");
+            if(version>3)throw std::runtime_error("unsupported newer achievement schema");
             if(version==0) exec(db,R"SQL(
 CREATE TABLE IF NOT EXISTS profiles(id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS games(id TEXT PRIMARY KEY NOT NULL, platform TEXT NOT NULL, title TEXT NOT NULL, artwork TEXT NOT NULL, installed INTEGER NOT NULL DEFAULT 0 CHECK(installed IN(0,1)));
@@ -95,6 +104,12 @@ CREATE TABLE game_aliases(platform TEXT NOT NULL, kind TEXT NOT NULL, value TEXT
 CREATE TABLE played_sessions(id TEXT NOT NULL, profile_id TEXT NOT NULL REFERENCES profiles(id), game_id TEXT NOT NULL REFERENCES games(id), started_at INTEGER NOT NULL CHECK(started_at>0), active_seconds INTEGER NOT NULL CHECK(active_seconds>=0), PRIMARY KEY(profile_id,id));
 CREATE INDEX played_game ON played_sessions(profile_id,game_id);
 PRAGMA user_version=2;
+)SQL");
+            if(version<3)exec(db,R"SQL(
+CREATE TABLE images(key TEXT PRIMARY KEY NOT NULL, width INTEGER NOT NULL CHECK(width BETWEEN 1 AND 512), height INTEGER NOT NULL CHECK(height BETWEEN 1 AND 512), rgba BLOB NOT NULL CHECK(length(rgba)=width*height*4));
+CREATE INDEX image_dimensions ON images(width,height);
+ALTER TABLE profiles ADD COLUMN avatar TEXT NOT NULL DEFAULT '';
+PRAGMA user_version=3;
 )SQL");
             migration.commit();
         } catch (...) {sqlite3_close(db);throw;}
@@ -110,9 +125,102 @@ void Store::create_profile(const std::string& id,const std::string& name){
     s.bind(1,id);s.bind(2,name);s.run();
 }
 namespace {
+constexpr std::int64_t max_image_bytes=512LL*1024*1024;
+bool asset_key(const std::string& key){
+    if(key.size()!=38||key.compare(0,6,"asset:")!=0)return false;
+    for(std::size_t i=6;i<key.size();++i){
+        char c=key[i];if(!((c>='0'&&c<='9')||(c>='a'&&c<='f')))return false;
+    }
+    return true;
+}
+void validate_image(const Image& img){
+    if(img.width<1||img.width>512||img.height<1||img.height>512||
+       img.rgba.size()!=static_cast<std::size_t>(img.width)*img.height*4)
+        throw std::invalid_argument("invalid RGBA image");
+}
+void require_asset(sqlite3* db,const std::string& key){
+    if(key.empty())return;
+    if(!asset_key(key))throw std::invalid_argument("invalid asset key");
+    Statement q(db,"SELECT 1 FROM images WHERE key=?");q.bind(1,key);
+    if(!q.row())throw std::invalid_argument("unknown asset");
+}
+}
+std::vector<ProfileInfo> Store::profiles() const{
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    Statement q(impl_->db,"SELECT id,name,avatar FROM profiles ORDER BY name,id");
+    std::vector<ProfileInfo> out;while(q.row())out.push_back({q.str(0),q.str(1),q.str(2)});
+    return out;
+}
+void Store::rename_profile(const std::string& id,const std::string& name){
+    required(id);required(name);
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    Statement q(impl_->db,"UPDATE profiles SET name=? WHERE id=?");q.bind(1,name);q.bind(2,id);q.run();
+    if(!sqlite3_changes(impl_->db))throw std::invalid_argument("unknown profile");
+}
+std::string Store::put_image(const Image& img){
+    validate_image(img);
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    auto db=impl_->db;Transaction tx(db);
+    // Exact byte deduplication, scoped to same dimensions; no hash collision risk.
+    std::string existing;
+    {
+        Statement q(db,"SELECT key FROM images WHERE width=? AND height=? AND rgba=? LIMIT 1");
+        q.bind(1,img.width);q.bind(2,img.height);q.blob(3,img.rgba);
+        if(q.row())existing=q.str(0);
+    }
+    if(!existing.empty()){tx.commit();return existing;}
+    {
+        Statement q(db,"SELECT COALESCE(SUM(length(rgba)),0) FROM images");
+        if(!q.row()||q.num(0)>max_image_bytes-static_cast<std::int64_t>(img.rgba.size()))
+            throw std::runtime_error("image storage limit reached");
+    }
+    std::string key;
+    {
+        Statement q(db,"SELECT 'asset:'||lower(hex(randomblob(16)))");
+        if(!q.row())throw std::runtime_error("asset key generation failed");
+        key=q.str(0);
+    }
+    Statement q(db,"INSERT INTO images(key,width,height,rgba) VALUES(?,?,?,?)");
+    q.bind(1,key);q.bind(2,img.width);q.bind(3,img.height);q.blob(4,img.rgba);q.run();
+    tx.commit();return key;
+}
+std::optional<Image> Store::image(const std::string& key) const{
+    if(!asset_key(key))return std::nullopt;
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    Statement q(impl_->db,"SELECT width,height,rgba FROM images WHERE key=?");q.bind(1,key);
+    if(!q.row())return std::nullopt;
+    Image img{static_cast<int>(q.num(0)),static_cast<int>(q.num(1)),q.blob(2)};
+    validate_image(img);return img;
+}
+void Store::set_avatar(const std::string& id,const std::string& key){
+    required(id);std::lock_guard<std::mutex> lock(impl_->mutex);
+    auto db=impl_->db;require_asset(db,key);
+    Statement q(db,"UPDATE profiles SET avatar=? WHERE id=?");q.bind(1,key);q.bind(2,id);q.run();
+    if(!sqlite3_changes(db))throw std::invalid_argument("unknown profile");
+}
+void Store::set_game_artwork(const std::string& id,const std::string& key){
+    required(id);std::lock_guard<std::mutex> lock(impl_->mutex);
+    auto db=impl_->db;require_asset(db,key);
+    Statement q(db,"UPDATE games SET artwork=? WHERE id=?");q.bind(1,key);q.bind(2,id);q.run();
+    if(!sqlite3_changes(db))throw std::invalid_argument("unknown game");
+}
+void Store::set_achievement_icon(const std::string& game,const std::string& id,const std::string& key){
+    required(game);required(id);std::lock_guard<std::mutex> lock(impl_->mutex);
+    auto db=impl_->db;Transaction tx(db);require_asset(db,key);
+    {
+        Statement q(db,"UPDATE definitions SET icon=? WHERE game_id=? AND id=?");q.bind(1,key);q.bind(2,game);q.bind(3,id);q.run();
+        if(!sqlite3_changes(db))throw std::invalid_argument("unknown achievement");
+    }
+    if(!key.empty()){
+        // Backfill missing historical images, but retain already captured artwork.
+        Statement q(db,"UPDATE unlocks SET icon=? WHERE game_id=? AND achievement_id=? AND icon=''");q.bind(1,key);q.bind(2,game);q.bind(3,id);q.run();
+    }
+    tx.commit();
+}
+namespace {
 void write_game(sqlite3* db,const Game& g){
     required(g.id);required(g.platform);required(g.title);
-    Statement s(db,"INSERT INTO games(id,platform,title,artwork) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,artwork=excluded.artwork WHERE games.platform=excluded.platform");
+    Statement s(db,"INSERT INTO games(id,platform,title,artwork) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,artwork=CASE WHEN excluded.artwork='' THEN games.artwork ELSE excluded.artwork END WHERE games.platform=excluded.platform");
     s.bind(1,g.id);s.bind(2,g.platform);s.bind(3,g.title);s.bind(4,g.artwork);s.run();
     if(!sqlite3_changes(db))throw std::invalid_argument("game platform mismatch");
 }
@@ -137,7 +245,7 @@ void write_definition(sqlite3* db,const Definition& d,bool metadata_only){
         game.bind(1,d.game_id);
         if(!game.row()||!native_source(game.str(0),d.source))throw std::invalid_argument("unsupported native source");
     }
-    Statement s(db,"INSERT INTO definitions(game_id,id,source,title,description,icon,tier,points,secret,native_event) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(game_id,id) DO UPDATE SET title=excluded.title,description=excluded.description,icon=excluded.icon,tier=excluded.tier,points=excluded.points,secret=excluded.secret,native_event=CASE WHEN ? THEN definitions.native_event ELSE excluded.native_event END WHERE definitions.source=excluded.source");
+    Statement s(db,"INSERT INTO definitions(game_id,id,source,title,description,icon,tier,points,secret,native_event) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(game_id,id) DO UPDATE SET title=excluded.title,description=excluded.description,icon=CASE WHEN excluded.icon='' THEN definitions.icon ELSE excluded.icon END,tier=excluded.tier,points=excluded.points,secret=excluded.secret,native_event=CASE WHEN ? THEN definitions.native_event ELSE excluded.native_event END WHERE definitions.source=excluded.source");
     s.bind(1,d.game_id);s.bind(2,d.id);s.bind(3,d.source);s.bind(4,d.title);s.bind(5,d.description);s.bind(6,d.icon);s.bind(7,d.tier);s.bind(8,d.points);s.bind(9,d.secret?1:0);s.bind(10,d.native_event?1:0);s.bind(11,metadata_only?1:0);s.run();
     if(!sqlite3_changes(db))throw std::invalid_argument("achievement source mismatch");
 }

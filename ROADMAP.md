@@ -14,11 +14,14 @@ Status: implementation started 2026-12-13. Code presence is not hardware validat
 - [x] Atomic typed metadata import; rejects executable/native flags and conflicting identities.
 - [x] Developer-side deterministic package builder and bounded C++ metadata-only parser; declared source/reuse evidence/revision; fixture tests authored.
 - [x] Maintainer-only RA acquisition client using documented PS2 index/hash and extended-detail endpoints; paginated index, request budget, resumable sanitized cache, atomic final package, synthetic tests authored.
-- [ ] Execute real acquisition with maintainer API key, verify real response coverage, signed or pinned package integrity, revision/rollback policy, asset cache and host import wiring.
+- [ ] Execute real acquisition with maintainer API key, verify real response coverage, signed or pinned package integrity, revision/rollback policy and host import wiring.
+- [x] Durable local RGBA image store, exact deduplication, bounded storage, avatar/game/trophy attachment and history backfill; schema v3 and test source.
+- [ ] Authorized artwork acquisition, host image decoding/resizing, profile asset transfer and renderer hookup.
 - [ ] Precollect authorized metadata; no user login, no runtime API dependency.
 - [ ] Authorized or independently authored PS2/Switch unlock rules and bounded evaluator.
 - [x] Played-game history without unlocks and idempotent completed-session time storage.
-- [ ] Profile metadata, live session recovery, partial progress and actual host lifecycle hooks.
+- [x] Profile enumeration, rename and local avatar selection APIs.
+- [ ] Live session recovery, partial progress and actual host lifecycle hooks.
 - [x] Versioned .araraprofile stream codec and transactional local progress restore; idempotent merge, existing records win, conflicting sessions reject, no imported engine capability.
 - [ ] Portal/UI preview, atomic external-file write, avatar/asset/save/session-Pulse packaging, integrity verification and actual cross-console test.
 

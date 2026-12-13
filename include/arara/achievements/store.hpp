@@ -5,6 +5,15 @@
 #include <string>
 #include <vector>
 namespace arara::achievements {
+// Host supplies decoded, normalized RGBA8 pixels (row-major, straight alpha).
+// No encoded images, external URLs, filesystem paths or decoders in the store.
+struct Image {
+    int width = 0, height = 0;
+    std::vector<std::uint8_t> rgba;
+};
+struct ProfileInfo {
+    std::string id, name, avatar;
+};
 struct Game {
     std::string id, platform, title, artwork;
 };
@@ -64,6 +73,15 @@ public:
     // Existing records win; conflicting session identities reject the entire import.
     ImportSummary import_profile(const ProfileSnapshot& snapshot);
     void create_profile(const std::string& id, const std::string& name);
+    std::vector<ProfileInfo> profiles() const;
+    void rename_profile(const std::string& id,const std::string& name);
+    // Stable opaque local asset keys; image bytes are immutable and durable.
+    std::string put_image(const Image& image);
+    std::optional<Image> image(const std::string& key) const;
+    // Empty key clears the current reference, not historic unlock snapshots.
+    void set_avatar(const std::string& profile_id,const std::string& key);
+    void set_game_artwork(const std::string& game_id,const std::string& key);
+    void set_achievement_icon(const std::string& game_id,const std::string& achievement_id,const std::string& key);
     void upsert_game(const Game& game);
     void set_installed(const std::string& game_id, bool installed);
     void upsert_definition(const Definition& definition);
