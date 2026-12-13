@@ -449,6 +449,76 @@ ImportSummary Store::import_profile(const ProfileSnapshot& data){
     }
     tx.commit();return result;
 }
+HubSnapshot Store::hub(const std::string& p) const{
+    required(p);
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    auto db=impl_->db;Transaction tx(db);HubSnapshot result;
+    {
+        Statement q(db,"SELECT id,name,avatar FROM profiles WHERE id=?");q.bind(1,p);
+        if(!q.row())throw std::invalid_argument("unknown profile");
+        result.profile={q.str(0),q.str(1),q.str(2)};
+    }
+    {
+        Statement q(db,R"SQL(
+WITH earned AS (SELECT game_id,COUNT(*) n,MAX(unlocked_at) recent FROM unlocks WHERE profile_id=? GROUP BY game_id),
+played AS (SELECT game_id,SUM(active_seconds) seconds,MAX(started_at) recent FROM played_sessions WHERE profile_id=? GROUP BY game_id),
+defs AS (SELECT d.game_id,COUNT(*) total,
+SUM(CASE WHEN d.native_event=1 OR u.achievement_id IS NOT NULL THEN 1 ELSE 0 END) eligible,
+SUM(CASE WHEN u.achievement_id IS NOT NULL THEN 1 ELSE 0 END) earned
+FROM definitions d LEFT JOIN unlocks u ON u.game_id=d.game_id AND u.achievement_id=d.id AND u.profile_id=? GROUP BY d.game_id)
+SELECT g.id,g.title,g.platform,g.artwork,g.installed,COALESCE(d.total,0),COALESCE(e.n,0),
+COALESCE(p.seconds,0),COALESCE(d.eligible,0),COALESCE(d.earned,0),
+MAX(COALESCE(e.recent,0),COALESCE(p.recent,0))
+FROM games g LEFT JOIN earned e ON e.game_id=g.id LEFT JOIN played p ON p.game_id=g.id
+LEFT JOIN defs d ON d.game_id=g.id
+WHERE g.installed=1 OR e.game_id IS NOT NULL OR p.game_id IS NOT NULL
+ORDER BY 11 DESC,g.title,g.id
+)SQL");q.bind(1,p);q.bind(2,p);q.bind(3,p);
+        while(q.row()){
+            GameSummary g;
+            g.game={q.str(0),q.str(1),q.str(2),q.str(3),q.num(4)!=0,static_cast<int>(q.num(5)),static_cast<int>(q.num(6)),q.num(7)};
+            g.eligible=static_cast<int>(q.num(8));g.eligible_earned=static_cast<int>(q.num(9));
+            g.metadata_only=g.game.total-g.eligible;g.last_activity=q.num(10);
+            result.games.push_back(std::move(g));
+        }
+    }
+    {
+        Statement q(db,R"SQL(SELECT COUNT(*),
+COALESCE(SUM(CASE WHEN g.platform='xbox360' AND d.source='xenia' THEN u.points ELSE 0 END),0),
+COALESCE(SUM(CASE WHEN u.tier='bronze' THEN 1 ELSE 0 END),0),
+COALESCE(SUM(CASE WHEN u.tier='silver' THEN 1 ELSE 0 END),0),
+COALESCE(SUM(CASE WHEN u.tier='gold' THEN 1 ELSE 0 END),0),
+COALESCE(SUM(CASE WHEN u.tier='platinum' THEN 1 ELSE 0 END),0)
+FROM unlocks u JOIN games g ON g.id=u.game_id
+JOIN definitions d ON d.game_id=u.game_id AND d.id=u.achievement_id WHERE u.profile_id=?)SQL");
+        q.bind(1,p);if(q.row()){result.earned=q.num(0);result.gamerscore=q.num(1);result.bronze=q.num(2);result.silver=q.num(3);result.gold=q.num(4);result.platinum=q.num(5);}
+    }
+    {
+        Statement q(db,"SELECT COALESCE(SUM(active_seconds),0) FROM played_sessions WHERE profile_id=?");q.bind(1,p);
+        if(q.row())result.played_seconds=q.num(0);
+    }
+    tx.commit();return result;
+}
+std::vector<AchievementRow> Store::achievement_rows(const std::string& p,const std::string& g,bool reveal) const{
+    required(p);required(g);
+    std::lock_guard<std::mutex> lock(impl_->mutex);auto db=impl_->db;
+    Statement q(db,R"SQL(SELECT d.id,COALESCE(u.title,d.title),d.description,COALESCE(u.icon,d.icon),COALESCE(u.tier,d.tier),
+d.source,COALESCE(u.points,d.points),u.achievement_id IS NOT NULL,d.secret,d.native_event,COALESCE(u.unlocked_at,0),
+COALESCE(c.current,0),COALESCE(c.target,0)
+FROM definitions d LEFT JOIN unlocks u ON u.game_id=d.game_id AND u.achievement_id=d.id AND u.profile_id=?
+LEFT JOIN counters c ON c.game_id=d.game_id AND c.achievement_id=d.id AND c.profile_id=?
+WHERE d.game_id=? AND EXISTS(SELECT 1 FROM profiles WHERE id=?)
+ORDER BY (u.achievement_id IS NOT NULL) DESC,COALESCE(u.unlocked_at,0) DESC,d.id)SQL");
+    q.bind(1,p);q.bind(2,p);q.bind(3,g);q.bind(4,p);
+    std::vector<AchievementRow> rows;
+    while(q.row()){
+        AchievementRow r{q.str(0),q.str(1),q.str(2),q.str(3),q.str(4),q.str(5),static_cast<int>(q.num(6)),q.num(7)!=0,q.num(8)!=0,q.num(9)!=0,q.num(10),q.num(11),q.num(12)};
+        if(r.earned){r.current=0;r.target=0;}
+        if(r.hidden&&!r.earned&&!reveal){r.title.clear();r.description.clear();r.icon.clear();r.tier.clear();r.points=0;r.current=0;r.target=0;}
+        rows.push_back(std::move(r));
+    }
+    return rows;
+}
 std::vector<Unlock> Store::history(const std::string& p) const {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     Statement s(impl_->db,"SELECT game_id,achievement_id,title,tier,icon,unlocked_at,points FROM unlocks WHERE profile_id=? ORDER BY unlocked_at DESC,game_id,achievement_id");

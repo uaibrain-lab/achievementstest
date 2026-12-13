@@ -42,8 +42,10 @@ Status: implementation started 2026-12-13. Code presence is not hardware validat
 - [ ] Pulse/save-state host integration and real-game validation.
 
 ## P1 — UX and portal
-- [ ] Launcher profile and achievement hub, installed and uninstalled games.
-- [ ] Controller-first TV layout, focus, hidden achievements, DLC filters, statistics.
+- [x] Profile-scoped hub snapshot and per-game achievement query, installed/uninstalled history, native eligibility separated from catalog-only, trophy tiers and Xbox Gamerscore, secret redaction.
+- [ ] Launcher entry point, profile selection/editor, persistent active profile and asynchronous snapshot dispatch.
+- [x] Pure controller navigation model with stable focus, filtering, scrolling and per-game drill-down; synthetic tests authored.
+- [ ] Actual launcher renderer and navigation wiring, asset rendering, DLC filters, translations and accessibility validation.
 - [ ] Modern unobtrusive toast, original icon when licensed, tier and platinum effects; sound and queue.
 - [ ] Pulse contextual screen; library progress and history.
 - [ ] Portal export/import .araraprofile; optional saves/sessions independent of trophies.

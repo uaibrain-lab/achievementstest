@@ -37,3 +37,6 @@ See docs/ps2.md. Uses independently authored or explicitly licensed trusted rule
 
 ## Eden save observation
 See docs/eden.md. Switch has no universal native trophy service. Optional account-save observation and bounded game-specific rule adapter are implemented separately; no verified real title rules or launcher binding yet.
+
+## Achievement hub view model
+Store::hub supplies a consistent profile snapshot with installed/history titles and statistics; achievement_rows redacts secret details by default. HubPage is a controller-only state machine with stable IDs and async effects. Do all DB reads on worker, replace snapshots on UI thread; discard delayed responses from old profile/game. Catalog-only definitions are not counted as eligible until enabled or already earned. Completed requires zero metadata-only definitions and all eligible earned. No actual launcher route is connected yet.

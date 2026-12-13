@@ -65,6 +65,24 @@ struct GameProgress {
     int total, earned;
     std::int64_t played_seconds = 0;
 };
+// UI-facing records: no executable rule data; secrets are redacted in the query.
+struct AchievementRow {
+    std::string id, title, description, icon, tier, source;
+    int points=0;
+    bool earned=false, hidden=false, enabled=false;
+    std::int64_t unlocked_at=0,current=0,target=0;
+};
+struct GameSummary {
+    GameProgress game;
+    int eligible=0, eligible_earned=0, metadata_only=0;
+    std::int64_t last_activity=0;
+};
+struct HubSnapshot {
+    ProfileInfo profile;
+    std::vector<GameSummary> games;
+    std::int64_t earned=0, gamerscore=0, played_seconds=0;
+    std::int64_t bronze=0,silver=0,gold=0,platinum=0;
+};
 class Store {
 public:
     // Host supplies an app-local persistent path, outside game/save folders.
@@ -106,6 +124,9 @@ public:
     UnlockResult record_native_unlock(const std::string& profile_id,
         const std::string& game_id, const std::string& source,
         const std::string& achievement_id, std::int64_t unix_seconds, Unlock* committed = nullptr);
+    HubSnapshot hub(const std::string& profile_id) const;
+    std::vector<AchievementRow> achievement_rows(const std::string& profile_id,
+        const std::string& game_id,bool reveal_secrets=false) const;
     std::vector<Unlock> history(const std::string& profile_id) const;
     std::vector<GameProgress> games(const std::string& profile_id) const;
 private:
