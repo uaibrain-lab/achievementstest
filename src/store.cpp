@@ -69,7 +69,8 @@ std::string normalized_alias(const std::string& kind,const std::string& value){
     throw std::invalid_argument("unknown alias kind");
 }
 bool native_source(const std::string& platform,const std::string& source){
-    return (platform=="xbox360"&&source=="xenia") ||
+    return (platform=="ps2"&&source=="arara-ps2") ||
+           (platform=="xbox360"&&source=="xenia") ||
            (platform=="ps3"&&source=="ps3-native") ||
            (platform=="ps4"&&source=="ps4-native") ||
            (platform=="switch"&&source=="switch-native");

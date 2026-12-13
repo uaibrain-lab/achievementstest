@@ -31,3 +31,6 @@ See docs/xenia.md. Optional engine ABI is implemented in a separate Xenia branch
 
 ## GoW III trophy bridge
 The actual port targets PS4 Remastered, so use ps4-native and verified NPWR trophy-set identity. See docs/playstation.md. No host wiring yet.
+
+## PS2 offline rule adapter
+See docs/ps2.md. Uses independently authored or explicitly licensed trusted rules, not RA trigger data. Host binds exact ELF hash and CRC, then uses optional engine sample ABI. Imported RA metadata remains display-only.

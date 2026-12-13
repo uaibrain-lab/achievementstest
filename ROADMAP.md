@@ -18,7 +18,8 @@ Status: implementation started 2026-12-13. Code presence is not hardware validat
 - [x] Durable local RGBA image store, exact deduplication, bounded storage, avatar/game/trophy attachment and history backfill; schema v3 and test source.
 - [ ] Authorized artwork acquisition, host image decoding/resizing, profile asset transfer and renderer hookup.
 - [ ] Precollect authorized metadata; no user login, no runtime API dependency.
-- [ ] Authorized or independently authored PS2/Switch unlock rules and bounded evaluator.
+- [x] Initial bounded local PS2 scalar predicate evaluator, consecutive-frame conditions and false-to-true arming; separate rule IDs and read-only memory sampling.
+- [ ] Actual authorized/independently authored rule sets, verified revision mappings, richer rule semantics, save-state/reset behavior and Switch evaluator.
 - [x] Played-game history without unlocks and idempotent completed-session time storage.
 - [x] Profile enumeration, rename and local avatar selection APIs.
 - [x] Native fixed-target monotonic counter storage (schema v4); reaching target never awards without engine event.
@@ -33,7 +34,8 @@ Status: implementation started 2026-12-13. Code presence is not hardware validat
 - [x] GoW III audit: actual runtime uses PS4 Remastered CUSA01623, not PS3. Optional native trophy syscall/state bridge in isolated engine branch; PS4 host adapter and XML normalizer with explicit platinum dependency mapping; fixture source.
 - [ ] Obtain verified actual trophy metadata/NPWR and dependency map from user-owned game, integrate launcher lifecycle and validate actual unlocks/state. Guest game/trophy-info HLE, context/handle lifecycle and crash recovery remain open.
 - [ ] Future actual PS3 engine integration (not the current GoW III runtime).
-- [ ] XBSX2: offline catalog and authorized/local rule evaluation against exact game revision.
+- [x] XBSX2 isolated engine bridge samples bounded EE RAM addresses only on exact ELF hash/CRC and CPU-thread frames; host PS2 adapter and fixtures authored.
+- [ ] Merge/rebase bridge, configure trusted rules and actual launcher lifecycle, validate correct hashes/CRC, reset/save-state behavior and genuine game unlocks.
 - [x] Native session context binding and generation-based rejection in independent service.
 - [ ] Wire actual trusted adapters and worker dispatch in launcher; drain accepted callbacks before pause/stop.
 - [x] Durable commit-before-notify, bounded profile-scoped queue, duplicate suppression and explicit overflow count.
