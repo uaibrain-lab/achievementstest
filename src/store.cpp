@@ -91,7 +91,7 @@ struct Store::Impl {
             Transaction migration(db);
             int version;
             {Statement s(db,"PRAGMA user_version");if(!s.row())throw std::runtime_error("missing schema version");version=static_cast<int>(s.num(0));}
-            if(version>4)throw std::runtime_error("unsupported newer achievement schema");
+            if(version>5)throw std::runtime_error("unsupported newer achievement schema");
             if(version==0) exec(db,R"SQL(
 CREATE TABLE IF NOT EXISTS profiles(id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS games(id TEXT PRIMARY KEY NOT NULL, platform TEXT NOT NULL, title TEXT NOT NULL, artwork TEXT NOT NULL, installed INTEGER NOT NULL DEFAULT 0 CHECK(installed IN(0,1)));
@@ -115,6 +115,14 @@ PRAGMA user_version=3;
             if(version<4)exec(db,R"SQL(
 CREATE TABLE counters(profile_id TEXT NOT NULL REFERENCES profiles(id), game_id TEXT NOT NULL, achievement_id TEXT NOT NULL, current INTEGER NOT NULL CHECK(current>=0), target INTEGER NOT NULL CHECK(target>0 AND current<=target), PRIMARY KEY(profile_id,game_id,achievement_id), FOREIGN KEY(game_id,achievement_id) REFERENCES definitions(game_id,id));
 PRAGMA user_version=4;
+)SQL");
+            if(version<5)exec(db,R"SQL(
+CREATE TABLE active_profile(singleton INTEGER PRIMARY KEY CHECK(singleton=1),profile_id TEXT NOT NULL REFERENCES profiles(id));
+CREATE TABLE legacy_origins(origin TEXT PRIMARY KEY NOT NULL,profile_id TEXT NOT NULL REFERENCES profiles(id));
+CREATE TABLE legacy_play(origin TEXT NOT NULL REFERENCES legacy_origins(origin),game_id TEXT NOT NULL REFERENCES games(id),seconds INTEGER NOT NULL CHECK(seconds>=0),launches INTEGER NOT NULL CHECK(launches>=0),last_played INTEGER NOT NULL CHECK(last_played>=0),PRIMARY KEY(origin,game_id));
+CREATE VIEW all_play AS SELECT profile_id,game_id,active_seconds AS seconds,1 AS launches,started_at AS recent FROM played_sessions
+UNION ALL SELECT o.profile_id,l.game_id,l.seconds,l.launches,l.last_played FROM legacy_play l JOIN legacy_origins o ON o.origin=l.origin;
+PRAGMA user_version=5;
 )SQL");
             migration.commit();
         } catch (...) {sqlite3_close(db);throw;}
@@ -155,6 +163,56 @@ std::vector<ProfileInfo> Store::profiles() const{
     Statement q(impl_->db,"SELECT id,name,avatar FROM profiles ORDER BY name,id");
     std::vector<ProfileInfo> out;while(q.row())out.push_back({q.str(0),q.str(1),q.str(2)});
     return out;
+}
+std::optional<std::string> Store::active_profile() const{
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    Statement q(impl_->db,"SELECT profile_id FROM active_profile WHERE singleton=1");
+    if(q.row())return q.str(0);return std::nullopt;
+}
+void Store::select_profile(const std::string& id){
+    required(id);std::lock_guard<std::mutex> lock(impl_->mutex);
+    Statement q(impl_->db,"INSERT INTO active_profile(singleton,profile_id) VALUES(1,?) ON CONFLICT(singleton) DO UPDATE SET profile_id=excluded.profile_id");
+    q.bind(1,id);q.run();
+}
+namespace {
+void write_legacy(sqlite3* db,const std::string& p,const std::vector<LegacyPlay>& rows){
+    if(rows.size()>50000)throw std::invalid_argument("too many legacy rows");
+    std::map<std::string,std::vector<const LegacyPlay*>> groups;
+    std::set<std::pair<std::string,std::string>> seen;
+    for(const auto& r:rows){
+        required(r.origin);required(r.game_id);
+        if(r.seconds<0||r.seconds>3153600000LL||r.launches<0||r.launches>10000000||
+           r.last_played<=0||!seen.emplace(r.origin,r.game_id).second)throw std::invalid_argument("invalid legacy row");
+        groups[r.origin].push_back(&r);
+    }
+    for(const auto& group:groups){
+        bool existing=false;
+        {
+            Statement q(db,"SELECT profile_id FROM legacy_origins WHERE origin=?");q.bind(1,group.first);
+            if(q.row()){existing=true;if(q.str(0)!=p)throw std::invalid_argument("legacy origin belongs to another profile");}
+        }
+        if(existing){
+            Statement q(db,"SELECT COUNT(*) FROM legacy_play WHERE origin=?");q.bind(1,group.first);
+            if(!q.row()||q.num(0)!=static_cast<std::int64_t>(group.second.size()))throw std::invalid_argument("legacy snapshot changed");
+        }else{
+            Statement q(db,"INSERT INTO legacy_origins(origin,profile_id) VALUES(?,?)");q.bind(1,group.first);q.bind(2,p);q.run();
+        }
+        for(const auto* r:group.second){
+            if(existing){
+                Statement q(db,"SELECT seconds,launches,last_played FROM legacy_play WHERE origin=? AND game_id=?");
+                q.bind(1,r->origin);q.bind(2,r->game_id);
+                if(!q.row()||q.num(0)!=r->seconds||q.num(1)!=r->launches||q.num(2)!=r->last_played)throw std::invalid_argument("legacy snapshot conflict");
+            }else{
+                Statement q(db,"INSERT INTO legacy_play(origin,game_id,seconds,launches,last_played) VALUES(?,?,?,?,?)");
+                q.bind(1,r->origin);q.bind(2,r->game_id);q.bind(3,r->seconds);q.bind(4,r->launches);q.bind(5,r->last_played);q.run();
+            }
+        }
+    }
+}
+}
+void Store::import_legacy(const std::string& p,const std::vector<LegacyPlay>& rows){
+    required(p);std::lock_guard<std::mutex> lock(impl_->mutex);
+    Transaction tx(impl_->db);write_legacy(impl_->db,p,rows);tx.commit();
 }
 void Store::rename_profile(const std::string& id,const std::string& name){
     required(id);required(name);
@@ -356,7 +414,7 @@ ProfileSnapshot Store::export_profile(const std::string& p) const{
         out.name=q.str(0);
     }
     // Only titles actually played or earned, never the entire installed library.
-    const char* related="SELECT game_id FROM unlocks WHERE profile_id=? UNION SELECT game_id FROM played_sessions WHERE profile_id=?";
+    const char* related="SELECT game_id FROM unlocks WHERE profile_id=? UNION SELECT game_id FROM all_play WHERE profile_id=?";
     {
         auto sql=std::string("SELECT id,platform,title FROM games WHERE id IN (")+related+") ORDER BY id";
         Statement q(db,sql.c_str());q.bind(1,p);q.bind(2,p);
@@ -380,6 +438,10 @@ ProfileSnapshot Store::export_profile(const std::string& p) const{
         Statement q(db,"SELECT id,game_id,started_at,active_seconds FROM played_sessions WHERE profile_id=? ORDER BY id");
         q.bind(1,p);while(q.row())out.sessions.push_back({q.str(0),p,q.str(1),q.num(2),q.num(3)});
     }
+    {
+        Statement q(db,"SELECT l.origin,l.game_id,l.seconds,l.launches,l.last_played FROM legacy_play l JOIN legacy_origins o ON o.origin=l.origin WHERE o.profile_id=? ORDER BY l.origin,l.game_id");
+        q.bind(1,p);while(q.row())out.legacy.push_back({q.str(0),q.str(1),q.num(2),q.num(3),q.num(4)});
+    }
     tx.commit();return out;
 }
 ImportSummary Store::import_profile(const ProfileSnapshot& data){
@@ -387,7 +449,7 @@ ImportSummary Store::import_profile(const ProfileSnapshot& data){
     auto bounded=[](const std::string& v){if(v.size()>16384||v.find('\0')!=std::string::npos)throw std::invalid_argument("invalid profile text");};
     constexpr std::size_t max_records=500000;
     std::size_t count=0;
-    for(auto n:{data.catalog.games.size(),data.catalog.aliases.size(),data.catalog.definitions.size(),data.unlocks.size(),data.sessions.size()}){
+    for(auto n:{data.catalog.games.size(),data.catalog.aliases.size(),data.catalog.definitions.size(),data.unlocks.size(),data.sessions.size(),data.legacy.size()}){
         if(n>max_records-count)throw std::invalid_argument("too many profile records");count+=n;
     }
     std::map<std::string,std::string> game_ids;
@@ -447,6 +509,7 @@ ImportSummary Store::import_profile(const ProfileSnapshot& data){
             insert.bind(1,p.id);insert.bind(2,p.profile_id);insert.bind(3,p.game_id);insert.bind(4,p.started_at);insert.bind(5,p.active_seconds);insert.run();++result.new_sessions;
         }
     }
+    write_legacy(db,data.profile_id,data.legacy);
     tx.commit();return result;
 }
 Recap Store::recap(const std::string& p) const{
@@ -459,19 +522,23 @@ Recap Store::recap(const std::string& p) const{
         out.profile={q.str(0),q.str(1),q.str(2)};
     }
     {
-        Statement q(db,"SELECT COALESCE(SUM(active_seconds),0),COUNT(*),COUNT(DISTINCT game_id),COALESCE(MIN(started_at),0),COALESCE(MAX(active_seconds),0) FROM played_sessions WHERE profile_id=? AND active_seconds>0");
+        Statement q(db,"SELECT COALESCE(SUM(seconds),0),COALESCE(SUM(launches),0),COUNT(DISTINCT CASE WHEN seconds>0 THEN game_id END) FROM all_play WHERE profile_id=?");
         q.bind(1,p);
-        if(q.row()){out.seconds=q.num(0);out.sessions=q.num(1);out.games_played=q.num(2);out.first_played=q.num(3);out.longest_session=q.num(4);}
+        if(q.row()){out.seconds=q.num(0);out.sessions=q.num(1);out.games_played=q.num(2);}
     }
     {
-        Statement q(db,R"SQL(WITH play AS (SELECT game_id,SUM(active_seconds) seconds,COUNT(*) sessions FROM played_sessions WHERE profile_id=? AND active_seconds>0 GROUP BY game_id),
+        Statement q(db,"SELECT COALESCE(MIN(started_at),0),COALESCE(MAX(active_seconds),0) FROM played_sessions WHERE profile_id=? AND active_seconds>0");
+        q.bind(1,p);if(q.row()){out.first_played=q.num(0);out.longest_session=q.num(1);}
+    }
+    {
+        Statement q(db,R"SQL(WITH play AS (SELECT game_id,SUM(seconds) seconds,SUM(launches) sessions FROM all_play WHERE profile_id=? GROUP BY game_id HAVING SUM(seconds)>0),
 awards AS (SELECT game_id,COUNT(*) n FROM unlocks WHERE profile_id=? GROUP BY game_id)
 SELECT g.id,g.title,g.platform,g.artwork,p.seconds,p.sessions,COALESCE(a.n,0) FROM play p JOIN games g ON g.id=p.game_id LEFT JOIN awards a ON a.game_id=p.game_id ORDER BY p.seconds DESC,g.id LIMIT 5)SQL");
         q.bind(1,p);q.bind(2,p);
         while(q.row())out.top_games.push_back({q.str(0),q.str(1),q.str(2),q.str(3),q.num(4),q.num(5),q.num(6)});
     }
     {
-        Statement q(db,"SELECT g.platform,SUM(s.active_seconds) FROM played_sessions s JOIN games g ON g.id=s.game_id WHERE s.profile_id=? AND s.active_seconds>0 GROUP BY g.platform ORDER BY 2 DESC,g.platform");
+        Statement q(db,"SELECT g.platform,SUM(s.seconds) FROM all_play s JOIN games g ON g.id=s.game_id WHERE s.profile_id=? AND s.seconds>0 GROUP BY g.platform ORDER BY 2 DESC,g.platform");
         q.bind(1,p);while(q.row())out.platforms.push_back({q.str(0),q.num(1)});
     }
     {
@@ -503,7 +570,7 @@ HubSnapshot Store::hub(const std::string& p) const{
     {
         Statement q(db,R"SQL(
 WITH earned AS (SELECT game_id,COUNT(*) n,MAX(unlocked_at) recent FROM unlocks WHERE profile_id=? GROUP BY game_id),
-played AS (SELECT game_id,SUM(active_seconds) seconds,MAX(started_at) recent FROM played_sessions WHERE profile_id=? GROUP BY game_id),
+played AS (SELECT game_id,SUM(seconds) seconds,MAX(recent) recent FROM all_play WHERE profile_id=? GROUP BY game_id),
 defs AS (SELECT d.game_id,COUNT(*) total,
 SUM(CASE WHEN d.native_event=1 OR u.achievement_id IS NOT NULL THEN 1 ELSE 0 END) eligible,
 SUM(CASE WHEN u.achievement_id IS NOT NULL THEN 1 ELSE 0 END) earned
@@ -536,7 +603,7 @@ JOIN definitions d ON d.game_id=u.game_id AND d.id=u.achievement_id WHERE u.prof
         q.bind(1,p);if(q.row()){result.earned=q.num(0);result.gamerscore=q.num(1);result.bronze=q.num(2);result.silver=q.num(3);result.gold=q.num(4);result.platinum=q.num(5);}
     }
     {
-        Statement q(db,"SELECT COALESCE(SUM(active_seconds),0) FROM played_sessions WHERE profile_id=?");q.bind(1,p);
+        Statement q(db,"SELECT COALESCE(SUM(seconds),0) FROM all_play WHERE profile_id=?");q.bind(1,p);
         if(q.row())result.played_seconds=q.num(0);
     }
     tx.commit();return result;
@@ -570,7 +637,7 @@ std::vector<Unlock> Store::history(const std::string& p) const {
 }
 std::vector<GameProgress> Store::games(const std::string& p) const {
     std::lock_guard<std::mutex> lock(impl_->mutex);
-    Statement s(impl_->db,"SELECT g.id,g.title,g.platform,g.artwork,g.installed,(SELECT COUNT(*) FROM definitions d WHERE d.game_id=g.id),(SELECT COUNT(*) FROM unlocks u WHERE u.game_id=g.id AND u.profile_id=?), (SELECT COALESCE(SUM(active_seconds),0) FROM played_sessions p WHERE p.game_id=g.id AND p.profile_id=?) FROM games g WHERE g.installed=1 OR EXISTS(SELECT 1 FROM unlocks u WHERE u.game_id=g.id AND u.profile_id=?) OR EXISTS(SELECT 1 FROM played_sessions p WHERE p.game_id=g.id AND p.profile_id=?) ORDER BY g.title,g.id");
+    Statement s(impl_->db,"SELECT g.id,g.title,g.platform,g.artwork,g.installed,(SELECT COUNT(*) FROM definitions d WHERE d.game_id=g.id),(SELECT COUNT(*) FROM unlocks u WHERE u.game_id=g.id AND u.profile_id=?), (SELECT COALESCE(SUM(seconds),0) FROM all_play p WHERE p.game_id=g.id AND p.profile_id=?) FROM games g WHERE g.installed=1 OR EXISTS(SELECT 1 FROM unlocks u WHERE u.game_id=g.id AND u.profile_id=?) OR EXISTS(SELECT 1 FROM all_play p WHERE p.game_id=g.id AND p.profile_id=?) ORDER BY g.title,g.id");
     s.bind(1,p);s.bind(2,p);s.bind(3,p);s.bind(4,p);std::vector<GameProgress> result;
     while(s.row())result.push_back({s.str(0),s.str(1),s.str(2),s.str(3),s.num(4)!=0,static_cast<int>(s.num(5)),static_cast<int>(s.num(6)),s.num(7)});
     return result;

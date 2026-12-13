@@ -43,13 +43,15 @@ Status: implementation started 2026-12-13. Code presence is not hardware validat
 
 ## P1 — UX and portal
 - [x] Profile-scoped hub snapshot and per-game achievement query, installed/uninstalled history, native eligibility separated from catalog-only, trophy tiers and Xbox Gamerscore, secret redaction.
-- [ ] Launcher entry point, profile selection/editor, persistent active profile and asynchronous snapshot dispatch.
+- [x] Persistent local active profile selection and legacy aggregate storage (schema v5); backup v2 includes legacy records, reads v1.
+- [ ] Launcher entry point, profile selection/editor wiring and asynchronous snapshot dispatch.
 - [x] Pure controller navigation model with stable focus, filtering, scrolling and per-game drill-down; synthetic tests authored.
 - [ ] Actual launcher renderer and navigation wiring, asset rendering, DLC filters, translations and accessibility validation.
 - [x] UI-thread toast presentation state, bounded queue, timed transition, platinum duration/cue, reduced motion and sound settings; fixture test source.
 - [ ] Actual in-game overlay, audio assets/playback, persistent settings and TV validation.
 - [x] Lifetime profile recap: top five games, platform share, play time, sessions, longest session, trophy milestones and controller story-page model.
-- [ ] Recap renderer integration, library entry, optional share/export and legacy play-history migration.
+- [x] Frozen legacy aggregate import, per-origin ownership and exact replay deduplication; recap includes totals without inventing individual sessions.
+- [ ] Recap renderer integration, library entry, optional share/export, verified identity mapping and actual pre-cutover history migration.
 - [ ] Pulse contextual screen; library progress and history.
 - [ ] Portal export/import .araraprofile; optional saves/sessions independent of trophies.
 - [ ] Accessibility, reduced motion, translations, no network/account requirement.

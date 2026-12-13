@@ -48,7 +48,7 @@ public:
     bool flag(){auto v=num();if(v>1)invalid();return v!=0;}
     void end(){if(in.peek()!=std::char_traits<char>::eof()||in.bad())invalid();}
 };
-constexpr char magic[]="ARARAPROFILE-1\n";
+constexpr char magic[]="ARARAPROFILE-2\n";
 }
 void write_profile(std::ostream& out,const ProfileSnapshot& p){
     Writer w(out);w.raw(magic,sizeof(magic)-1);w.text(p.profile_id);w.text(p.name);
@@ -66,15 +66,18 @@ void write_profile(std::ostream& out,const ProfileSnapshot& p){
     for(const auto& u:p.unlocks){if(!u.icon.empty())invalid();w.text(u.game_id);w.text(u.achievement_id);w.text(u.title);w.text(u.tier);w.positive(u.unlocked_at);w.positive(u.points);}
     w.count(p.sessions.size());
     for(const auto& s:p.sessions){if(s.profile_id!=p.profile_id)invalid();w.text(s.id);w.text(s.game_id);w.positive(s.started_at);w.positive(s.active_seconds);}
+    w.count(p.legacy.size());
+    for(const auto& l:p.legacy){w.text(l.origin);w.text(l.game_id);w.positive(l.seconds);w.positive(l.launches);w.positive(l.last_played);}
 }
 ProfileSnapshot read_profile(std::istream& in){
-    Reader r(in);char header[sizeof(magic)-1];r.raw(header,sizeof(header));if(std::string(header,sizeof(header))!=magic)invalid();
+    Reader r(in);char header[sizeof(magic)-1];r.raw(header,sizeof(header));const std::string version(header,sizeof(header));if(version!=magic&&version!="ARARAPROFILE-1\n")invalid();
     ProfileSnapshot p;p.profile_id=r.text();p.name=r.text();
     for(auto n=r.count();n--;){p.catalog.games.push_back({r.text(),r.text(),r.text(),""});}
     for(auto n=r.count();n--;){p.catalog.aliases.push_back({r.text(),r.text(),r.text(),r.text()});}
     for(auto n=r.count();n--;){p.catalog.definitions.push_back({r.text(),r.text(),r.text(),r.text(),r.text(),"",r.text(),r.points(),r.flag(),false});}
     for(auto n=r.count();n--;){p.unlocks.push_back({r.text(),r.text(),r.text(),r.text(),"",r.positive(),r.points()});}
     for(auto n=r.count();n--;){p.sessions.push_back({r.text(),p.profile_id,r.text(),r.positive(),r.positive()});}
+    if(version==magic)for(auto n=r.count();n--;){p.legacy.push_back({r.text(),r.text(),r.positive(),r.positive(),r.positive()});}
     r.end();return p;
 }
 }
