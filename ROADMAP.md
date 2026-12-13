@@ -54,7 +54,8 @@ Status: implementation started 2026-12-13. Code presence is not hardware validat
 - [x] Frozen legacy aggregate import, per-origin ownership and exact replay deduplication; recap includes totals without inventing individual sessions.
 - [ ] Recap renderer integration, library entry, optional share/export, verified identity mapping and actual pre-cutover history migration.
 - [ ] Pulse contextual screen; library progress and history.
-- [ ] Portal export/import .araraprofile; optional saves/sessions independent of trophies.
+- [x] Bounded profile transfer staging, exact offset/owner checks, immutable review serial and local-only approval API; fixture source.
+- [ ] Portal and console coordinator binding, optional saves/sessions independent of trophies, actual transfer validation.
 - [ ] Accessibility, reduced motion, translations, no network/account requirement.
 
 ## P2 — Coverage
