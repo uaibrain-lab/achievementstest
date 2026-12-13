@@ -30,7 +30,9 @@ Status: implementation started 2026-12-13. Code presence is not hardware validat
 ## P1 — Engine integration
 - [x] Xenia SPA/GPD metadata and confirmed native earn-request hook in isolated engine branch; optional callback ABI and host-side bounded adapter with title/XUID binding, fixture test source.
 - [ ] Merge/rebase Xenia bridge into active integration branch, connect actual launcher lifecycle/guest XUID mapping, decoder, overflow/recovery, and validate actual game.
-- [ ] GoW III: native trophy parsing and syscall/event bridge; test actual game.
+- [x] GoW III audit: actual runtime uses PS4 Remastered CUSA01623, not PS3. Optional native trophy syscall/state bridge in isolated engine branch; PS4 host adapter and XML normalizer with explicit platinum dependency mapping; fixture source.
+- [ ] Obtain verified actual trophy metadata/NPWR and dependency map from user-owned game, integrate launcher lifecycle and validate actual unlocks/state. Guest game/trophy-info HLE, context/handle lifecycle and crash recovery remain open.
+- [ ] Future actual PS3 engine integration (not the current GoW III runtime).
 - [ ] XBSX2: offline catalog and authorized/local rule evaluation against exact game revision.
 - [x] Native session context binding and generation-based rejection in independent service.
 - [ ] Wire actual trusted adapters and worker dispatch in launcher; drain accepted callbacks before pause/stop.

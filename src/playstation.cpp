@@ -1,0 +1,108 @@
+#include "arara/achievements/playstation.hpp"
+#include <algorithm>
+#include <chrono>
+#include <stdexcept>
+#include <utility>
+namespace arara::achievements {
+namespace {
+bool bit(const std::array<std::uint32_t,4>& a,int id){
+    return id>=0&&id<128&&(a[id/32]&(std::uint32_t{1}<<(id%32)));
+}
+void set(std::array<std::uint32_t,4>& a,int id){a[id/32]|=std::uint32_t{1}<<(id%32);}
+std::int64_t now_seconds(){
+    return std::chrono::duration_cast<std::chrono::seconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+}
+bool valid_set(const std::string& s){
+    if(s.size()!=12||s.compare(0,4,"NPWR")!=0||s[9]!='_')return false;
+    for(std::size_t i=4;i<s.size();++i)if(i!=9&&(s[i]<'0'||s[i]>'9'))return false;
+    return true;
+}
+}
+Ps4TrophyAdapter::Ps4TrophyAdapter(Store& store,SessionService& service,std::string profile,
+    std::string set_id,std::string title,std::vector<TrophyDefinition> definitions)
+    :store_(store),service_(service),profile_(std::move(profile)),game_("ps4:"+set_id),
+     title_(std::move(title)),set_(std::move(set_id)),definitions_(std::move(definitions)){
+    if(profile_.empty()||title_.empty()||!valid_set(set_)||definitions_.empty()||definitions_.size()>128)
+        throw std::invalid_argument("invalid trophy set");
+    int platinum=-1;bool any_required=false;
+    for(const auto& d:definitions_){
+        if(d.id<0||d.id>=128||bit(binding_.valid,d.id)||d.title.empty())
+            throw std::invalid_argument("invalid or duplicate trophy ID");
+        if(d.tier!="bronze"&&d.tier!="silver"&&d.tier!="gold"&&d.tier!="platinum")
+            throw std::invalid_argument("unknown trophy tier");
+        set(binding_.valid,d.id);
+        if(d.tier=="platinum"){
+            if(platinum>=0||d.required_for_platinum)throw std::invalid_argument("invalid platinum definition");
+            platinum=d.id;
+        }
+        if(d.required_for_platinum){set(binding_.required,d.id);any_required=true;}
+    }
+    if(any_required&&platinum<0)throw std::invalid_argument("missing platinum");
+    // Never infer dependencies just from a trophy's presence or tier.
+    if(platinum>=0&&!any_required)throw std::invalid_argument("platinum dependencies must be verified");
+    binding_.platinum=platinum;
+}
+std::string Ps4TrophyAdapter::achievement_id(int id){return "ps4-trophy:"+std::to_string(id);}
+TrophyBinding Ps4TrophyAdapter::begin(const std::string& sid,std::int64_t timestamp){
+    if(token_)throw std::logic_error("already active");
+    store_.upsert_game({game_,"ps4",title_,""});
+    store_.add_alias({"ps4","native-set",set_,game_});
+    for(const auto& d:definitions_)
+        store_.upsert_definition({game_,achievement_id(d.id),"ps4-native",d.title,d.description,"",d.tier,0,d.secret,true});
+    binding_.earned={};
+    const auto history=store_.history(profile_);
+    for(const auto& d:definitions_){
+        auto id=achievement_id(d.id);
+        if(std::any_of(history.begin(),history.end(),[&](const Unlock& u){return u.game_id==game_&&u.achievement_id==id;}))
+            set(binding_.earned,d.id);
+    }
+    token_=service_.start(sid,profile_,game_,"ps4-native",timestamp);
+    std::lock_guard<std::mutex> lock(mutex_);accepting_=true;
+    return binding_;
+}
+int Ps4TrophyAdapter::receive(void* ctx,std::int32_t id,std::int32_t platinum) noexcept{
+    if(!ctx)return 0;
+    auto& a=*static_cast<Ps4TrophyAdapter*>(ctx);
+    try{
+        std::lock_guard<std::mutex> lock(a.mutex_);
+        if(!a.accepting_||!bit(a.binding_.valid,id)||id==a.binding_.platinum||
+           (platinum!=-1&&(platinum!=a.binding_.platinum||platinum<0))||a.queue_.size()>=128)return 0;
+        auto t=now_seconds();if(t<=0)return 0;
+        a.queue_.push_back({id,platinum,t});return 1;
+    }catch(...){return 0;}
+}
+std::size_t Ps4TrophyAdapter::drain(){
+    if(!token_)throw std::logic_error("no trophy session");
+    std::size_t n=0;
+    for(;;){
+        Award a;
+        {std::lock_guard<std::mutex> lock(mutex_);if(queue_.empty())return n;a=queue_.front();}
+        // Recheck the prerequisites against durable progress. A retry after
+        // a failed second insert deduplicates the already stored ordinary award.
+        auto award=[&](int id){
+            auto r=service_.unlock(token_,achievement_id(id),a.timestamp);
+            if(r!=EventResult::unlocked&&r!=EventResult::duplicate)throw std::runtime_error("trophy commit rejected");
+        };
+        award(a.id);
+        if(a.platinum>=0){
+            const auto h=store_.history(profile_);
+            for(const auto& d:definitions_)if(d.required_for_platinum){
+                auto id=achievement_id(d.id);
+                if(!std::any_of(h.begin(),h.end(),[&](const Unlock& u){return u.game_id==game_&&u.achievement_id==id;}))
+                    throw std::runtime_error("platinum prerequisites missing");
+            }
+            award(a.platinum);
+        }
+        {std::lock_guard<std::mutex> lock(mutex_);queue_.pop_front();}
+        ++n;
+    }
+}
+void Ps4TrophyAdapter::finish(){
+    if(!token_)return;
+    {std::lock_guard<std::mutex> lock(mutex_);accepting_=false;}
+    drain();
+    if(!service_.finish(token_))throw std::runtime_error("trophy session finish rejected");
+    token_=0;
+}
+}

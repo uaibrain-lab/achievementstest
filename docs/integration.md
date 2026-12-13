@@ -28,3 +28,6 @@ See docs/sessions.md. Use one long-lived SessionService, not a new instance per 
 
 ## Xenia native adapter
 See docs/xenia.md. Optional engine ABI is implemented in a separate Xenia branch, not yet in launcher production. Adapter owns a bounded callback ingress and drains on the worker; the host must supply exact guest XUID/title binding and keep context alive until successful engine release.
+
+## GoW III trophy bridge
+The actual port targets PS4 Remastered, so use ps4-native and verified NPWR trophy-set identity. See docs/playstation.md. No host wiring yet.

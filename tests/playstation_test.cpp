@@ -1,0 +1,35 @@
+#include "arara/achievements/playstation.hpp"
+#include <stdexcept>
+#include <iostream>
+using namespace arara::achievements;
+void check(bool b){if(!b)throw std::runtime_error("PS4 trophy adapter fixture failed");}
+int main(){
+    Store db(":memory:");db.create_profile("p","Player");db.create_profile("q","Other");
+    SessionService service(db);
+    std::vector<TrophyDefinition> definitions{
+        {0,"Platinum","","platinum",false,false},
+        {1,"First","","bronze",false,true},
+        {2,"Second","","gold",true,true},
+        {3,"Optional","","silver",false,false}
+    };
+    Ps4TrophyAdapter a(db,service,"p","NPWR00001_00","Fixture",definitions);
+    auto binding=a.begin("s1",100);
+    check(binding.valid[0]==15&&binding.required[0]==6&&binding.earned[0]==0&&binding.platinum==0);
+    check(Ps4TrophyAdapter::receive(&a,0,-1)==0);
+    check(Ps4TrophyAdapter::receive(&a,1,-1)==1);
+    check(a.drain()==1&&db.history("p").size()==1);
+    check(Ps4TrophyAdapter::receive(&a,2,0)==1);
+    check(a.drain()==1&&db.history("p").size()==3);
+    check(service.take_notifications("p").entries.size()==3);
+    a.finish();
+    check(Ps4TrophyAdapter::receive(&a,3,-1)==0);
+    check(db.history("q").empty());
+    Ps4TrophyAdapter again(db,service,"p","NPWR00001_00","Fixture",definitions);
+    binding=again.begin("s2",200);
+    check(binding.earned[0]==7);
+    check(Ps4TrophyAdapter::receive(&again,1,-1)==1);
+    again.drain();
+    check(service.take_notifications("p").entries.empty());
+    again.finish();
+    std::cout<<"PS4 trophy adapter fixture passed\n";
+}
