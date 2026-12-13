@@ -1,11 +1,16 @@
 #pragma once
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 namespace arara::achievements {
 struct Game {
     std::string id, platform, title, artwork;
+};
+// Exact platform-specific identity; no fuzzy matching by display name.
+struct GameAlias {
+    std::string platform, kind, value, game_id;
 };
 struct Definition {
     std::string game_id, id, source, title, description, icon, tier;
@@ -19,11 +24,22 @@ struct Unlock {
     std::int64_t unlocked_at;
     int points;
 };
+// Imported metadata cannot enable native callbacks or executable rules.
+struct MetadataCatalog {
+    std::vector<Game> games;
+    std::vector<GameAlias> aliases;
+    std::vector<Definition> definitions;
+};
+struct PlayedSession {
+    std::string id, profile_id, game_id;
+    std::int64_t started_at, active_seconds;
+};
 enum class UnlockResult { unlocked, already_unlocked, unsupported };
 struct GameProgress {
     std::string game_id, title, platform, artwork;
     bool installed;
     int total, earned;
+    std::int64_t played_seconds = 0;
 };
 class Store {
 public:
@@ -36,6 +52,13 @@ public:
     void upsert_game(const Game& game);
     void set_installed(const std::string& game_id, bool installed);
     void upsert_definition(const Definition& definition);
+    void add_alias(const GameAlias& alias);
+    std::optional<std::string> resolve_game(const std::string& platform,
+        const std::string& kind, const std::string& value) const;
+    // Atomic, display-only import. No network access. Caller validates source rights.
+    void import_metadata(const MetadataCatalog& catalog);
+    // Completed sessions are immutable, idempotent and profile-scoped.
+    void record_session(const PlayedSession& session);
     // Only trusted engine adapters may call this; never expose it to portal clients.
     UnlockResult record_native_unlock(const std::string& profile_id,
         const std::string& game_id, const std::string& source,

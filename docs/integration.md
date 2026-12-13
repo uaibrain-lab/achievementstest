@@ -8,3 +8,8 @@ Removal only calls set_installed(false); the host separately removes game files.
 The RetroAchievements catalog pipeline is developer-side, not a player login. Metadata imports are display-only by default. Executable rules and images require separate documented reuse rights before collection/distribution; no official RA unlock or ranking submission. Use independent rule sets where needed. Native event support in the store does not mean any emulator adapter is connected yet.
  
 CMake requires SQLite >= 3.24 (UPSERT); use a UWP-compatible SQLite build for the Xbox host. Host tests can be run with cmake -S . -B build, cmake --build build --config Release, ctest --test-dir build -C Release --output-on-failure. No Xbox packaging in this milestone.
+
+## Schema v2
+Migration from v1 executes in one immediate transaction. Aliases are exact and platform-scoped; hashes are normalized ASCII hex, and release keys are supplied by adapters with verified region and revision. A conflicting alias rejects the entire typed metadata import. Metadata batches cannot grant native event capability. Existing trusted native capability survives a metadata refresh. No package parser or developer-side data collector is implemented yet.
+
+Completed played sessions are recorded independently of unlocks, with stable profile-scoped IDs, start time and active duration. The host must measure monotonic active time excluding pauses and avoid reusing IDs; repeated identical session commits are idempotent. Live crash recovery remains open. A played title survives uninstall even with zero unlocked achievements.

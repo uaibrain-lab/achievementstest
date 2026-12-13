@@ -9,11 +9,14 @@ Status: implementation started 2026-12-13. Code presence is not hardware validat
 - [x] Host test source for persistence, reinstall, source checks, profile isolation.
 - [ ] Execute tests and review DB concurrency/migrations.
 - [ ] Audit launcher and each emulator; choose actual integration ABI and UWP SQLite build.
-- [ ] Stable identity resolver with aliases for hashes, region, release and DLC.
-- [ ] Catalog import tooling, asset cache, source/license manifest and update validation.
+- [x] Exact platform-scoped alias storage/resolution with collision rejection (hash, release, native title/set).
+- [ ] Engine-specific identity normalization, DLC/version mappings and real catalog verification.
+- [x] Atomic typed metadata import; rejects executable/native flags and conflicting identities.
+- [ ] Developer-side catalog package builder/loader, asset cache, source/license manifest and update validation.
 - [ ] Precollect authorized metadata; no user login, no runtime API dependency.
 - [ ] Authorized or independently authored PS2/Switch unlock rules and bounded evaluator.
-- [ ] Profile metadata, played-game history even without unlocks, session time, partial progress.
+- [x] Played-game history without unlocks and idempotent completed-session time storage.
+- [ ] Profile metadata, live session recovery, partial progress and actual host lifecycle hooks.
 - [ ] Versioned export/import with validation and non-destructive merge.
 
 ## P1 — Engine integration
