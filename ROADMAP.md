@@ -58,6 +58,13 @@ Status: implementation started 2026-12-13. Code presence is not hardware validat
 - [ ] Portal and console coordinator binding, optional saves/sessions independent of trophies, actual transfer validation.
 - [ ] Accessibility, reduced motion, translations, no network/account requirement.
 
+## P1 — Universal profile and shared navigation (user directive 2026-12-13)
+- [ ] Single active local profile snapshot (stable ID, name and validated avatar asset) for Arara header, achievements, statistics, recap and all supported engine identities. Preserve saves/Pulse, native UID/XUID and achievements during edits and migration. No separate account, no mandatory login or substitution with Nextendo identity.
+- [ ] Integrate header profile popover routes: Edit profile, Achievements, Statistics, lifetime Recap, Switch profile. Controller focus and UI navigation belong to central task; core owns Store, snapshots, profile operations and durable data. Export/import inside profile management.
+- [x] Isolated launcher branch has controller avatar grid with eight original presets (9a465a1), paired portal image crop/staging and local-confirmation API (af62dc6); not yet wired or validated on Xbox.
+- [ ] Complete real profile UI/portal coordinator, stable target validation, backup round-trip, asset cache and offline defaults; check Mario account/avatar and other native identity consumers with central task. Do not duplicate host routing or engine work.
+- [ ] Follow shared roadmap: uaibrain-lab/jadyxtest staging/universal-hub-static-20261202 docs/arara-navigation-roadmap.md (d6318709). Central owns library + portal shortcut, settings per engine, header and signed updater. Preserve G0 and existing UX/engine constraints.
+
 ## P2 — Coverage
 - [x] Eden account-save observation bridge in isolated host branch; initial bounded save-field transition adapter, baseline on mount, profile binding and fixture test source.
 - [ ] Actual game-specific verified save schema/rules, exact running build and user mapping, observer lifecycle, import/Pulse/mod guards, and real-game validation. No universal Switch trophy coverage.
