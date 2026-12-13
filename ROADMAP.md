@@ -13,7 +13,8 @@ Status: implementation started 2026-12-13. Code presence is not hardware validat
 - [ ] Engine-specific identity normalization, DLC/version mappings and real catalog verification.
 - [x] Atomic typed metadata import; rejects executable/native flags and conflicting identities.
 - [x] Developer-side deterministic package builder and bounded C++ metadata-only parser; declared source/reuse evidence/revision; fixture tests authored.
-- [ ] Approved real source acquisition, signed or pinned package integrity, revision/rollback policy, asset cache and host import wiring.
+- [x] Maintainer-only RA acquisition client using documented PS2 index/hash and extended-detail endpoints; paginated index, request budget, resumable sanitized cache, atomic final package, synthetic tests authored.
+- [ ] Execute real acquisition with maintainer API key, verify real response coverage, signed or pinned package integrity, revision/rollback policy, asset cache and host import wiring.
 - [ ] Precollect authorized metadata; no user login, no runtime API dependency.
 - [ ] Authorized or independently authored PS2/Switch unlock rules and bounded evaluator.
 - [x] Played-game history without unlocks and idempotent completed-session time storage.

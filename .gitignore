@@ -5,3 +5,7 @@
 *.sqlite-shm
 *.araraprofile
 __pycache__/
+
+.env
+*.araracatalog
+/ra-cache/
