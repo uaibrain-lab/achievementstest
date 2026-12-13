@@ -34,3 +34,6 @@ The actual port targets PS4 Remastered, so use ps4-native and verified NPWR trop
 
 ## PS2 offline rule adapter
 See docs/ps2.md. Uses independently authored or explicitly licensed trusted rules, not RA trigger data. Host binds exact ELF hash and CRC, then uses optional engine sample ABI. Imported RA metadata remains display-only.
+
+## Eden save observation
+See docs/eden.md. Switch has no universal native trophy service. Optional account-save observation and bounded game-specific rule adapter are implemented separately; no verified real title rules or launcher binding yet.

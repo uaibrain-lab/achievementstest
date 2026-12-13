@@ -50,7 +50,8 @@ Status: implementation started 2026-12-13. Code presence is not hardware validat
 - [ ] Accessibility, reduced motion, translations, no network/account requirement.
 
 ## P2 — Coverage
-- [ ] Eden: native game-specific progress/rules; never claim unsupported unlocks.
+- [x] Eden account-save observation bridge in isolated host branch; initial bounded save-field transition adapter, baseline on mount, profile binding and fixture test source.
+- [ ] Actual game-specific verified save schema/rules, exact running build and user mapping, observer lifecycle, import/Pulse/mod guards, and real-game validation. No universal Switch trophy coverage.
 - [ ] Optional future PS4 native integration (not part of current launcher release gate).
 
 ## Release gates
