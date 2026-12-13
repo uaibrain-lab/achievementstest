@@ -449,6 +449,48 @@ ImportSummary Store::import_profile(const ProfileSnapshot& data){
     }
     tx.commit();return result;
 }
+Recap Store::recap(const std::string& p) const{
+    required(p);
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    auto db=impl_->db;Transaction tx(db);Recap out;
+    {
+        Statement q(db,"SELECT id,name,avatar FROM profiles WHERE id=?");q.bind(1,p);
+        if(!q.row())throw std::invalid_argument("unknown profile");
+        out.profile={q.str(0),q.str(1),q.str(2)};
+    }
+    {
+        Statement q(db,"SELECT COALESCE(SUM(active_seconds),0),COUNT(*),COUNT(DISTINCT game_id),COALESCE(MIN(started_at),0),COALESCE(MAX(active_seconds),0) FROM played_sessions WHERE profile_id=? AND active_seconds>0");
+        q.bind(1,p);
+        if(q.row()){out.seconds=q.num(0);out.sessions=q.num(1);out.games_played=q.num(2);out.first_played=q.num(3);out.longest_session=q.num(4);}
+    }
+    {
+        Statement q(db,R"SQL(WITH play AS (SELECT game_id,SUM(active_seconds) seconds,COUNT(*) sessions FROM played_sessions WHERE profile_id=? AND active_seconds>0 GROUP BY game_id),
+awards AS (SELECT game_id,COUNT(*) n FROM unlocks WHERE profile_id=? GROUP BY game_id)
+SELECT g.id,g.title,g.platform,g.artwork,p.seconds,p.sessions,COALESCE(a.n,0) FROM play p JOIN games g ON g.id=p.game_id LEFT JOIN awards a ON a.game_id=p.game_id ORDER BY p.seconds DESC,g.id LIMIT 5)SQL");
+        q.bind(1,p);q.bind(2,p);
+        while(q.row())out.top_games.push_back({q.str(0),q.str(1),q.str(2),q.str(3),q.num(4),q.num(5),q.num(6)});
+    }
+    {
+        Statement q(db,"SELECT g.platform,SUM(s.active_seconds) FROM played_sessions s JOIN games g ON g.id=s.game_id WHERE s.profile_id=? AND s.active_seconds>0 GROUP BY g.platform ORDER BY 2 DESC,g.platform");
+        q.bind(1,p);while(q.row())out.platforms.push_back({q.str(0),q.num(1)});
+    }
+    {
+        Statement q(db,R"SQL(SELECT COUNT(*),COALESCE(SUM(CASE WHEN g.platform='xbox360' AND d.source='xenia' THEN u.points ELSE 0 END),0),COALESCE(SUM(CASE WHEN u.tier='platinum' THEN 1 ELSE 0 END),0)
+FROM unlocks u JOIN games g ON g.id=u.game_id JOIN definitions d ON d.game_id=u.game_id AND d.id=u.achievement_id WHERE u.profile_id=?)SQL");
+        q.bind(1,p);if(q.row()){out.earned=q.num(0);out.gamerscore=q.num(1);out.platinum=q.num(2);}
+    }
+    for(bool first:{true,false}){
+        const char* sql=first?
+            "SELECT game_id,achievement_id,title,tier,icon,unlocked_at,points FROM unlocks WHERE profile_id=? ORDER BY unlocked_at,game_id,achievement_id LIMIT 1":
+            "SELECT game_id,achievement_id,title,tier,icon,unlocked_at,points FROM unlocks WHERE profile_id=? ORDER BY unlocked_at DESC,game_id,achievement_id LIMIT 1";
+        Statement q(db,sql);q.bind(1,p);
+        if(q.row()){
+            Unlock u{q.str(0),q.str(1),q.str(2),q.str(3),q.str(4),q.num(5),static_cast<int>(q.num(6))};
+            if(first)out.first_unlock=std::move(u);else out.last_unlock=std::move(u);
+        }
+    }
+    tx.commit();return out;
+}
 HubSnapshot Store::hub(const std::string& p) const{
     required(p);
     std::lock_guard<std::mutex> lock(impl_->mutex);

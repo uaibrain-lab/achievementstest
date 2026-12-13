@@ -83,6 +83,22 @@ struct HubSnapshot {
     std::int64_t earned=0, gamerscore=0, played_seconds=0;
     std::int64_t bronze=0,silver=0,gold=0,platinum=0;
 };
+struct RecapGame {
+    std::string id,title,platform,artwork;
+    std::int64_t seconds=0,sessions=0,earned=0;
+};
+struct RecapPlatform {
+    std::string platform;
+    std::int64_t seconds=0;
+};
+struct Recap {
+    ProfileInfo profile;
+    std::int64_t seconds=0,sessions=0,games_played=0,earned=0,gamerscore=0,platinum=0;
+    std::int64_t first_played=0,longest_session=0;
+    std::vector<RecapGame> top_games;
+    std::vector<RecapPlatform> platforms;
+    std::optional<Unlock> first_unlock,last_unlock;
+};
 class Store {
 public:
     // Host supplies an app-local persistent path, outside game/save folders.
@@ -124,6 +140,8 @@ public:
     UnlockResult record_native_unlock(const std::string& profile_id,
         const std::string& game_id, const std::string& source,
         const std::string& achievement_id, std::int64_t unix_seconds, Unlock* committed = nullptr);
+    // Lifetime statistics, including uninstalled titles. Completed sessions only.
+    Recap recap(const std::string& profile) const;
     HubSnapshot hub(const std::string& profile_id) const;
     std::vector<AchievementRow> achievement_rows(const std::string& profile_id,
         const std::string& game_id,bool reveal_secrets=false) const;

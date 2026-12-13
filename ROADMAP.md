@@ -46,7 +46,10 @@ Status: implementation started 2026-12-13. Code presence is not hardware validat
 - [ ] Launcher entry point, profile selection/editor, persistent active profile and asynchronous snapshot dispatch.
 - [x] Pure controller navigation model with stable focus, filtering, scrolling and per-game drill-down; synthetic tests authored.
 - [ ] Actual launcher renderer and navigation wiring, asset rendering, DLC filters, translations and accessibility validation.
-- [ ] Modern unobtrusive toast, original icon when licensed, tier and platinum effects; sound and queue.
+- [x] UI-thread toast presentation state, bounded queue, timed transition, platinum duration/cue, reduced motion and sound settings; fixture test source.
+- [ ] Actual in-game overlay, audio assets/playback, persistent settings and TV validation.
+- [x] Lifetime profile recap: top five games, platform share, play time, sessions, longest session, trophy milestones and controller story-page model.
+- [ ] Recap renderer integration, library entry, optional share/export and legacy play-history migration.
 - [ ] Pulse contextual screen; library progress and history.
 - [ ] Portal export/import .araraprofile; optional saves/sessions independent of trophies.
 - [ ] Accessibility, reduced motion, translations, no network/account requirement.
