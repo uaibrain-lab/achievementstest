@@ -1,0 +1,43 @@
+# Arara Achievements — roadmap
+Status: implementation started 2026-12-13. Code presence is not hardware validation.
+
+## P0 — Core and catalog
+- [x] Independent repository and portable C++17 core.
+- [x] Initial SQLite schema, separate profiles/games/definitions/unlocks.
+- [x] Native event deduplication and historical metadata snapshots.
+- [x] Game removal represented separately from progress.
+- [x] Host test source for persistence, reinstall, source checks, profile isolation.
+- [ ] Execute tests and review DB concurrency/migrations.
+- [ ] Audit launcher and each emulator; choose actual integration ABI and UWP SQLite build.
+- [ ] Stable identity resolver with aliases for hashes, region, release and DLC.
+- [ ] Catalog import tooling, asset cache, source/license manifest and update validation.
+- [ ] Precollect authorized metadata; no user login, no runtime API dependency.
+- [ ] Authorized or independently authored PS2/Switch unlock rules and bounded evaluator.
+- [ ] Profile metadata, played-game history even without unlocks, session time, partial progress.
+- [ ] Versioned export/import with validation and non-destructive merge.
+
+## P1 — Engine integration
+- [ ] Xenia: native XDBF/SPA/GPD catalog and unlock callback; test actual game.
+- [ ] GoW III: native trophy parsing and syscall/event bridge; test actual game.
+- [ ] XBSX2: offline catalog and authorized/local rule evaluation against exact game revision.
+- [ ] Bind session/profile to trusted adapter; reject stale events after stop or profile switch.
+- [ ] Preserve progress across Pulse/save states; no duplicate notifications.
+
+## P1 — UX and portal
+- [ ] Launcher profile and achievement hub, installed and uninstalled games.
+- [ ] Controller-first TV layout, focus, hidden achievements, DLC filters, statistics.
+- [ ] Modern unobtrusive toast, original icon when licensed, tier and platinum effects; sound and queue.
+- [ ] Pulse contextual screen; library progress and history.
+- [ ] Portal export/import .araraprofile; optional saves/sessions independent of trophies.
+- [ ] Accessibility, reduced motion, translations, no network/account requirement.
+
+## P2 — Coverage
+- [ ] Eden: native game-specific progress/rules; never claim unsupported unlocks.
+- [ ] Optional future PS4 native integration (not part of current launcher release gate).
+
+## Release gates
+- [ ] Automated tests: database failures, corruption recovery, imports, identity, updates, offline, profile isolation.
+- [ ] Actual Xbox Series S UWP build, runtime testing, frame-time budget, controller-only navigation.
+- [ ] Verify game deletion, reinstall, launcher update and external backup restore.
+- [ ] Audit sources/permissions, actual supported title coverage; distinguish catalog-only from unlockable.
+- [ ] Integrate into Arara only after agreed contract and validation. No modifications to other forks in this repository.

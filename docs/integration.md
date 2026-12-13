@@ -1,0 +1,10 @@
+# Integration contract (draft v1)
+The host owns one Store at a durable app-local path outside game, cache and save directories. Do not use a ROM path, filename or display title as identity. Catalog IDs must be canonical and source-scoped; the future identity resolver maps verified platform identifiers and hashes to those IDs. Do not merge different regional sets without explicit evidence.
+ 
+Native definitions are provisioned by trusted adapters. Native event ingestion is internal, not an HTTP endpoint. A host session must bind the immutable profile ID, game ID and adapter source, reject stale callbacks after exit, and dispatch disk I/O outside the render thread. A newly committed unlock (UnlockResult::unlocked) is the only trigger for a notification. Duplicate or unsupported events never notify. Current store has no session token; the session binding is a required integration gate.
+ 
+Removal only calls set_installed(false); the host separately removes game files. Never delete definitions or profile history as a side effect of uninstall. Asset references must be durable local cache keys; actual asset copy and validation remain open. Store currently lists installed games and uninstalled games with unlocks; zero-unlock played history is a later gate.
+ 
+The RetroAchievements catalog pipeline is developer-side, not a player login. Metadata imports are display-only by default. Executable rules and images require separate documented reuse rights before collection/distribution; no official RA unlock or ranking submission. Use independent rule sets where needed. Native event support in the store does not mean any emulator adapter is connected yet.
+ 
+CMake requires SQLite >= 3.24 (UPSERT); use a UWP-compatible SQLite build for the Xbox host. Host tests can be run with cmake -S . -B build, cmake --build build --config Release, ctest --test-dir build -C Release --output-on-failure. No Xbox packaging in this milestone.

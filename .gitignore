@@ -1,0 +1,7 @@
+/build/
+/out/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.araraprofile
+__pycache__/
