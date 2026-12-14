@@ -50,16 +50,43 @@ TrophyBinding Ps4TrophyAdapter::begin(const std::string& sid,std::int64_t timest
     store_.add_alias({"ps4","native-set",set_,game_});
     for(const auto& d:definitions_)
         store_.upsert_definition({game_,achievement_id(d.id),"ps4-native",d.title,d.description,"",d.tier,0,d.secret,true});
-    binding_.earned={};
-    const auto history=store_.history(profile_);
-    for(const auto& d:definitions_){
-        auto id=achievement_id(d.id);
-        if(std::any_of(history.begin(),history.end(),[&](const Unlock& u){return u.game_id==game_&&u.achievement_id==id;}))
-            set(binding_.earned,d.id);
-    }
     token_=service_.start(sid,profile_,game_,"ps4-native",timestamp);
+    try{
+        // Read after admission: a concurrent restore cannot change history
+        // between building the native flags and acquiring the live session.
+        auto history=store_.history(profile_);
+        binding_.earned={};
+        for(const auto& d:definitions_){
+            auto id=achievement_id(d.id);
+            if(std::any_of(history.begin(),history.end(),[&](const Unlock& u){return u.game_id==game_&&u.achievement_id==id;}))
+                set(binding_.earned,d.id);
+        }
+        reconcile_platinum(history);
+    }catch(...){
+        // A failed initialization never opens callback admission. Keep the
+        // token for explicit finish/recovery if persistence is unavailable.
+        try{if(service_.finish(token_))token_=0;}catch(...){}
+        throw;
+    }
     std::lock_guard<std::mutex> lock(mutex_);accepting_=true;
     return binding_;
+}
+void Ps4TrophyAdapter::reconcile_platinum(const std::vector<Unlock>& history){
+    if(binding_.platinum<0||bit(binding_.earned,binding_.platinum))return;
+    std::int64_t completed_at=0;
+    for(const auto& d:definitions_)if(d.required_for_platinum){
+        const auto id=achievement_id(d.id);
+        auto it=std::find_if(history.begin(),history.end(),[&](const Unlock& u){
+            return u.game_id==game_&&u.achievement_id==id;
+        });
+        if(it==history.end())return;
+        completed_at=std::max(completed_at,it->unlocked_at);
+    }
+    if(completed_at<=0)return;
+    const auto result=service_.unlock(token_,achievement_id(binding_.platinum),completed_at);
+    if(result!=EventResult::unlocked&&result!=EventResult::duplicate)
+        throw std::runtime_error("platinum reconciliation rejected");
+    set(binding_.earned,binding_.platinum);
 }
 int Ps4TrophyAdapter::receive(void* ctx,std::int32_t id,std::int32_t platinum) noexcept{
     if(!ctx)return 0;
@@ -78,22 +105,15 @@ std::size_t Ps4TrophyAdapter::drain(){
     for(;;){
         Award a;
         {std::lock_guard<std::mutex> lock(mutex_);if(queue_.empty())return n;a=queue_.front();}
-        // Recheck the prerequisites against durable progress. A retry after
-        // a failed second insert deduplicates the already stored ordinary award.
-        auto award=[&](int id){
-            auto r=service_.unlock(token_,achievement_id(id),a.timestamp);
-            if(r!=EventResult::unlocked&&r!=EventResult::duplicate)throw std::runtime_error("trophy commit rejected");
-        };
-        award(a.id);
-        if(a.platinum>=0){
-            const auto h=store_.history(profile_);
-            for(const auto& d:definitions_)if(d.required_for_platinum){
-                auto id=achievement_id(d.id);
-                if(!std::any_of(h.begin(),h.end(),[&](const Unlock& u){return u.game_id==game_&&u.achievement_id==id;}))
-                    throw std::runtime_error("platinum prerequisites missing");
-            }
-            award(a.platinum);
-        }
+        // The ordinary award is independent of the engine's platinum hint.
+        // A missing/premature hint must not poison the queue or lose a trophy.
+        const auto result=service_.unlock(token_,achievement_id(a.id),a.timestamp);
+        if(result!=EventResult::unlocked&&result!=EventResult::duplicate)
+            throw std::runtime_error("trophy commit rejected");
+        set(binding_.earned,a.id);
+        if(binding_.platinum>=0&&!bit(binding_.earned,binding_.platinum)&&
+           (bit(binding_.required,a.id)||a.platinum>=0))
+            reconcile_platinum(store_.history(profile_));
         {std::lock_guard<std::mutex> lock(mutex_);queue_.pop_front();}
         ++n;
     }
