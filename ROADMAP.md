@@ -103,6 +103,12 @@ Status: implementation started 2026-12-13. Code presence is not hardware validat
 - Central/engine tasks must wire these calls on the serial worker only after guest callback quiescence and before guest resume; periodic checkpoint while running; finish after callback stop. Never conflate a pause menu with a host suspension without verifying lifecycle. This is not evidence of engine integration or real-game coverage.
 - Fixtures exercise suspended time, pre-pause awards, duplicate suppression, PS4 platinum and Eden restored baseline. Prior reviewed editor core 9f456aa passed portable CI run 49211822300; this adapter candidate requires new validation.
 
+## Handoff — atomic native session ownership (2026-12-14)
+- Xenia and Eden native adapter begin() now carry the actual callback/observer account into SessionService and Store. The same transaction that opens the durable live row checks exact profile/platform/account binding and game platform. Missing, detached or foreign identity refuses native admission; no unlock callbacks accepted, no live row or play-time record created. Do not automatically bind unknown accounts. Generic trusted explicit-profile/time-only clients remain source-compatible.
+- Xenia uses 16-digit numeric XUID hex. Eden uses the 16 UUID bytes in order, matching Common::UUID::RawString() in staging 3ce1863; the observer ABI in 2b28eb9 passes SaveDataAttribute::user_id[0/1] as little-endian words on the Xbox target. Host must use verified native accounts and never derive identity from display name. No actual account provisioning or save/Pulse migration implied.
+- Central should keep guest boot and time-only fallback separate from refusal of an unverified native trophy session; no automatic changes to native account or save ownership. Wire actual adapters only after native account adoption and verified title/rules. No penalty for Pulse, pause or save states.
+- Prior lifecycle candidate 7e08324 passed portable CI run 49214032135. New XUID/UID fixtures cover missing, mismatched, foreign and correct identity. UWP and real-game validation remain separate.
+
 ## Release gates
 - [ ] Automated tests: database failures, corruption recovery, imports, identity, updates, offline, profile isolation.
 - [ ] Actual Xbox Series S UWP build, runtime testing, frame-time budget, controller-only navigation.
