@@ -91,7 +91,7 @@ struct Store::Impl {
             Transaction migration(db);
             int version;
             {Statement s(db,"PRAGMA user_version");if(!s.row())throw std::runtime_error("missing schema version");version=static_cast<int>(s.num(0));}
-            if(version>8)throw std::runtime_error("unsupported newer achievement schema");
+            if(version>9)throw std::runtime_error("unsupported newer achievement schema");
             if(version==0) exec(db,R"SQL(
 CREATE TABLE IF NOT EXISTS profiles(id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS games(id TEXT PRIMARY KEY NOT NULL, platform TEXT NOT NULL, title TEXT NOT NULL, artwork TEXT NOT NULL, installed INTEGER NOT NULL DEFAULT 0 CHECK(installed IN(0,1)));
@@ -149,6 +149,17 @@ PRIMARY KEY(platform,account));
 INSERT INTO native_account_owners(platform,account,profile_id)
 SELECT platform,account,profile_id FROM native_identities;
 PRAGMA user_version=8;
+)SQL");
+            if(version<9)exec(db,R"SQL(
+DELETE FROM counters WHERE EXISTS(
+    SELECT 1 FROM unlocks u WHERE u.profile_id=counters.profile_id
+    AND u.game_id=counters.game_id AND u.achievement_id=counters.achievement_id);
+CREATE TRIGGER clear_completed_counter AFTER INSERT ON unlocks
+BEGIN
+    DELETE FROM counters WHERE profile_id=NEW.profile_id
+    AND game_id=NEW.game_id AND achievement_id=NEW.achievement_id;
+END;
+PRAGMA user_version=9;
 )SQL");
             migration.commit();
         } catch (...) {sqlite3_close(db);throw;}
@@ -733,6 +744,9 @@ ImportSummary Store::import_profile(const ProfileSnapshot& data){
     for(const auto& l:data.legacy)if(!game_ids.count(l.game_id))throw std::invalid_argument("foreign legacy game");
     std::lock_guard<std::mutex> lock(impl_->mutex);
     auto db=impl_->db;Transaction tx(db);ImportSummary result;
+    // Approval and live-session admission must be mutually exclusive even
+    // if the host's earlier UI check has become stale.
+    require_idle_profile_change(db);
     // Never trust a foreign asset key to identify existing local bytes.
     std::map<std::string,std::string> remap;
     for(const auto& a:data.assets)remap.emplace(a.key,put_image_locked(db,a.image));
@@ -772,8 +786,6 @@ ImportSummary Store::import_profile(const ProfileSnapshot& data){
         }
     }
     for(const auto& p:data.sessions){
-        auto live=read_live(db);
-        if(live&&live->profile_id==p.profile_id&&live->id==p.id)throw std::invalid_argument("backup conflicts with live session");
         Statement q(db,"SELECT game_id,started_at,active_seconds FROM played_sessions WHERE profile_id=? AND id=?");q.bind(1,p.profile_id);q.bind(2,p.id);
         if(q.row()){
             if(q.str(0)!=p.game_id||q.num(1)!=p.started_at||q.num(2)!=p.active_seconds)throw std::invalid_argument("backup session conflict");
@@ -785,8 +797,11 @@ ImportSummary Store::import_profile(const ProfileSnapshot& data){
     // Data-only counters never grant a trophy or enable a definition.
     // Existing target wins on mismatch; compatible progress merges by maximum.
     for(const auto& c:data.counters){
-        Statement q(db,"INSERT INTO counters(profile_id,game_id,achievement_id,current,target) VALUES(?,?,?,?,?) ON CONFLICT(profile_id,game_id,achievement_id) DO UPDATE SET current=MAX(counters.current,excluded.current) WHERE counters.target=excluded.target");
-        q.bind(1,data.profile_id);q.bind(2,c.game_id);q.bind(3,c.achievement_id);q.bind(4,c.current);q.bind(5,c.target);q.run();
+        // Permanent unlocks win over older transient counters, including
+        // legacy v3 snapshots that contain both for the same achievement.
+        Statement q(db,"INSERT INTO counters(profile_id,game_id,achievement_id,current,target) SELECT ?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM unlocks WHERE profile_id=? AND game_id=? AND achievement_id=?) ON CONFLICT(profile_id,game_id,achievement_id) DO UPDATE SET current=MAX(counters.current,excluded.current) WHERE counters.target=excluded.target");
+        q.bind(1,data.profile_id);q.bind(2,c.game_id);q.bind(3,c.achievement_id);q.bind(4,c.current);q.bind(5,c.target);
+        q.bind(6,data.profile_id);q.bind(7,c.game_id);q.bind(8,c.achievement_id);q.run();
     }
     write_legacy(db,data.profile_id,data.legacy);
     tx.commit();return result;
