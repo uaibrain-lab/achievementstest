@@ -43,7 +43,8 @@ int main(){
     };
     sample_worker(0,0);sample_worker(3,100);sample_worker(3,100);
     check(!worker.sampling()&&db.history("q").empty());
-    worker.post(Ps2Phase::running);await([&]{return worker.sampling();});
+    worker.post(Ps2Phase::running);await([&]{return worker.awaiting_match();});
+    sample_worker(3,100);await([&]{return worker.sampling();});
     sample_worker(3,100);sample_worker(3,100);
     check(db.history("q").empty());
     sample_worker(0,0);sample_worker(3,100);sample_worker(3,100);
@@ -57,7 +58,9 @@ int main(){
     // A failed native release must stop accepting samples, even if the callback
     // context remains alive until process exit.
     Ps2SessionWorker failed(db,service,"q","Fixture",hash,0x12345678,{rule},"s3",300);
-    failed.post(Ps2Phase::running);await([&]{return failed.sampling();});
+    failed.post(Ps2Phase::running);await([&]{return failed.awaiting_match();});
+    std::uint32_t matched[]={0,0};Ps2SessionWorker::receive(&failed,11,matched,2);
+    await([&]{return failed.sampling();});
     failed.post(Ps2Phase::faulted);check(!failed.sampling());
     await([&]{return failed.finished();});check(failed.failed());
     auto bad=rule;bad.all[0].address=32*1024*1024;
