@@ -40,11 +40,16 @@ SessionToken SessionService::start(std::string id,std::string p,std::string g,st
     if(active_)throw std::logic_error("finish active session first");
     if(!source.empty()&&!store_.can_start_native_session(p,g,source))throw std::invalid_argument("invalid native session context");
     if(generation_==std::numeric_limits<SessionToken>::max())throw std::overflow_error("session token exhausted");
-    // Never show an old profile's toast after a profile switch.
-    if(notification_profile_!=p){notifications_.clear();omitted_=0;notification_profile_=p;}
+    // Prepare the profile before admission, but do not discard notifications
+    // or change their owner if the durable admission fails.
+    const bool changed_profile=notification_profile_!=p;
+    std::string notification_owner=changed_profile?p:std::string{};
     // Empty source is a play-time-only session, with no unlock authority.
     Active candidate{generation_+1,{std::move(id),std::move(p),std::move(g),started,0},std::move(source),now_()};
     store_.begin_live_session(candidate.session);
+    if(changed_profile){
+        notifications_.clear();omitted_=0;notification_profile_.swap(notification_owner);
+    }
     active_=std::move(candidate);++generation_;
     return generation_;
 }
