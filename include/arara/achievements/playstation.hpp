@@ -23,6 +23,12 @@ public:
     TrophyBinding begin(const std::string& session_id,std::int64_t timestamp);
     static int receive(void* ctx,std::int32_t id,std::int32_t platinum) noexcept;
     std::size_t drain();
+    // Serial host worker: quiesce guest callbacks before pause, then
+    // resume before guest execution. Checkpoint periodically while running.
+    // Accepted awards are drained before pausing; permanent history survives.
+    void pause();
+    void resume();
+    void checkpoint();
     void finish();
     static std::string achievement_id(int id);
     std::string game_id() const{return game_;}
@@ -35,6 +41,6 @@ private:
     SessionToken token_=0;
     std::mutex mutex_;
     std::deque<Award> queue_;
-    bool accepting_=false;
+    bool accepting_=false,paused_=false;
 };
 }
