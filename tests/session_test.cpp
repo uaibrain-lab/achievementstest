@@ -10,6 +10,7 @@ int main(){
     db.upsert_definition({"xbox360:1","xenia:1","xenia","One","","","",10,false,true});
     db.upsert_definition({"xbox360:1","xenia:2","xenia","Two","","","",20,false,true});
     db.upsert_definition({"xbox360:1","external:3","external","Metadata","","","",5,false,false});
+    db.select_profile("a");
     SessionService::Clock::time_point now{};
     SessionService service(db,[&]{return now;});
     auto a=service.start("uuid1","a","xbox360:1","xenia",100);
@@ -33,7 +34,25 @@ int main(){
     check(service.unlock(a,"xenia:2",180)==EventResult::unlocked);
     check(service.finish(a));
     check(db.games("a")[0].played_seconds==30);
+    // The host may hold a stale snapshot after selection. Rejected native
+    // and time-only admissions must not consume a token, write a live row,
+    // or discard the previously committed notification.
+    for(const auto* source:{"xenia",""}){
+        bool rejected=false;
+        try{service.start("uuid2","b","xbox360:1",source,200);}
+        catch(const std::invalid_argument&){rejected=true;}
+        check(rejected);
+    }
+    check(db.recap("b").sessions==0&&db.history("b").empty());
+    auto pending=service.take_notifications("a");
+    check(pending.entries.size()==1&&pending.entries[0].achievement.title=="Two");
+    db.select_profile("b");
+    bool stale=false;
+    try{service.start("stale","a","xbox360:1","",200);}
+    catch(const std::invalid_argument&){stale=true;}
+    check(stale);
     auto b=service.start("uuid2","b","xbox360:1","xenia",200);
+    check(b==a+1);
     check(b!=a&&service.unlock(a,"xenia:1",201)==EventResult::inactive);
     check(service.take_notifications("a").entries.empty());
     check(service.unlock(b,"xenia:1",202)==EventResult::unlocked);
