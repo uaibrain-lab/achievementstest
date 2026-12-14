@@ -143,10 +143,16 @@ public:
     std::optional<IdentitySnapshot> active_identity() const;
     // Explicitly confirmed existing account adoption or verified provisioning.
     // Idempotent exact replay; never silently reassign an account.
-    void bind_native_identity(const std::string& profile,const NativeIdentity& native);
-    // Explicit undo, only before any live session; exact expected binding
-    // required. Does not delete or migrate engine save files.
-    bool unbind_native_identity(const std::string& profile,const NativeIdentity& expected);
+    // UI confirmation must pass the reviewed snapshot revision. This checks
+    // the active profile and revision under the same transaction as the edit.
+    // Omission is for trusted non-interactive provisioning only.
+    void bind_native_identity(const std::string& profile,const NativeIdentity& native,
+        std::optional<std::int64_t> expected_revision=std::nullopt);
+    // Explicit undo while idle; exact expected binding required. Detaches
+    // presentation without releasing the device-local account's ownership.
+    // The same profile can reattach it; no save files are deleted or migrated.
+    bool unbind_native_identity(const std::string& profile,const NativeIdentity& expected,
+        std::optional<std::int64_t> expected_revision=std::nullopt);
     // One frozen pre-cutover snapshot per origin. A source cannot be
     // assigned to multiple profiles. Host must resolve title identity first.
     void import_legacy(const std::string& profile,const std::vector<LegacyPlay>& rows);
