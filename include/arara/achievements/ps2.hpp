@@ -29,7 +29,12 @@ class Ps2RuleAdapter {
 public:
     Ps2RuleAdapter(Store&,SessionService&,std::string profile,std::string title,
         std::string hash,std::uint32_t crc,std::vector<LocalPs2Rule> rules);
-    Ps2MemoryBinding begin(const std::string& session_id,std::int64_t timestamp);
+    Ps2MemoryBinding begin(const std::string& session_id,std::int64_t timestamp,bool initially_paused=false);
+    // Serial worker only: drain accepted samples before pausing; checkpoint
+    // every 15s while running. Native callbacks never write to SQLite.
+    void pause();
+    void resume();
+    void checkpoint();
     static void receive(void*,std::uint64_t epoch,const std::uint32_t* values,std::uint32_t count) noexcept;
     std::size_t drain();
     void finish();
@@ -47,5 +52,6 @@ private:
     std::optional<std::uint64_t> epoch_;
     SessionToken token_=0;
     bool accepting_=false;
+    bool paused_=false;
 };
 }
