@@ -88,6 +88,11 @@ Status: implementation started 2026-12-13. Code presence is not hardware validat
 - Store now refuses every profile restore while a durable live session exists, under the same write transaction as admission. A portal approval racing gameplay fails and requires new local review; does not activate an imported profile. Central must continue to gate untracked guest/boot work and surface existing restore failure state.
 - Schema v8 candidate 85fa10f passed portable Configure/Build/Test, run 49209233508. New tests cover older/newer backup merge and portal admission race; schema v9 and UWP validation remain separate.
 
+## Handoff — atomic avatar approval (2026-12-14)
+- Store::set_reviewed_avatar(id, revision, Image) checks active profile, revision and idle state within the same transaction as inserting/deduplicating validated RGBA pixels and updating the profile. Failed reviews cannot leave orphan uploads. Existing avatar setter remains for trusted asset references.
+- Portal must capture active_identity at staging, retain the revision with its existing local-only review serial, and call this method on approval. This rejects stale revisions or a different active profile at commit; host still owns UI/session admission and invalidation of previews on profile switch. No engine avatar application implied.
+- Regression covers rename, wrong active profile, live session, malformed image, exact replay, backup round-trip; v7 migration fixture now drops the v9 trigger when simulating the older schema.
+
 ## Release gates
 - [ ] Automated tests: database failures, corruption recovery, imports, identity, updates, offline, profile isolation.
 - [ ] Actual Xbox Series S UWP build, runtime testing, frame-time budget, controller-only navigation.
