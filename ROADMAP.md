@@ -50,7 +50,8 @@ Status: implementation started 2026-12-13. Code presence is not hardware validat
 - [x] Pure controller navigation model with stable focus, filtering, scrolling and per-game drill-down; synthetic tests authored.
 - [ ] Actual launcher renderer and navigation wiring, asset rendering, DLC filters, translations and accessibility validation.
 - [x] UI-thread toast presentation state, bounded queue, timed transition, platinum duration/cue, reduced motion and sound settings; fixture test source.
-- [ ] Actual in-game overlay, audio assets/playback, persistent settings and TV validation.
+- [x] Original synthesized normal/platinum stereo PCM cues, bounded output and fixture tests.
+- [ ] Actual in-game overlay, audio playback wiring, persistent settings and TV validation.
 - [x] Lifetime profile recap: top five games, platform share, play time, sessions, longest session, trophy milestones and controller story-page model.
 - [x] Frozen legacy aggregate import, per-origin ownership and exact replay deduplication; recap includes totals without inventing individual sessions.
 - [ ] Recap renderer integration, library entry, optional share/export, verified identity mapping and actual pre-cutover history migration.
