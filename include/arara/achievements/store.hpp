@@ -186,7 +186,10 @@ public:
     void record_session(const PlayedSession& session);
     // One live session per database, owned by the sole launcher coordinator.
     // Recover only at process startup, before any guest can run.
-    void begin_live_session(const PlayedSession& session);
+    // If a native account is supplied, it must match the durable device-local
+    // binding and the game's platform in the admission transaction.
+    void begin_live_session(const PlayedSession& session,
+        const std::optional<NativeIdentity>& native=std::nullopt);
     void checkpoint_live_session(const PlayedSession& session);
     void finish_live_session(const PlayedSession& session);
     bool recover_live_session();
