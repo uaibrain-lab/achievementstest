@@ -22,7 +22,7 @@ static void migration_fixture(){
         sqlite3* raw=nullptr;
         int rc=sqlite3_open(path.u8string().c_str(),&raw);
         if(rc!=SQLITE_OK){sqlite3_close(raw);check(false);}
-        rc=sqlite3_exec(raw,"DROP TABLE native_account_owners; PRAGMA user_version=7;",nullptr,nullptr,nullptr);
+        rc=sqlite3_exec(raw,"DROP TRIGGER clear_completed_counter; DROP TABLE native_account_owners; PRAGMA user_version=7;",nullptr,nullptr,nullptr);
         sqlite3_close(raw);check(rc==SQLITE_OK);
         {
             Store db(path.u8string());
@@ -42,8 +42,41 @@ static void migration_fixture(){
     }catch(...){std::filesystem::remove(path);throw;}
     std::filesystem::remove(path);
 }
+static void reviewed_avatar_fixture(){
+    Store db(":memory:");
+    db.create_and_select_profile("a","Player");
+    const auto old=db.active_identity();
+    Image pixels{1,1,{1,2,3,255}};
+    db.rename_profile("a","Renamed");
+    reject([&]{db.set_reviewed_avatar("a",old->revision,pixels);});
+    const auto review=db.active_identity();
+    db.create_and_select_profile("b","Other");
+    reject([&]{db.set_reviewed_avatar("a",review->revision,pixels);});
+    check(db.active_identity()->profile.avatar.empty());
+    db.select_profile("a");
+    db.upsert_game({"switch:A","switch","Game",""});
+    db.begin_live_session({"active","a","switch:A",100,0});
+    reject([&]{db.set_reviewed_avatar("a",review->revision,pixels);});
+    db.finish_live_session({"active","a","switch:A",100,15});
+    reject([&]{db.set_reviewed_avatar("a",review->revision,{1,1,{1}});});
+    check(db.active_identity()->profile.avatar.empty());
+    const auto key=db.set_reviewed_avatar("a",review->revision,pixels);
+    auto changed=db.active_identity();
+    check(changed->profile.avatar==key&&changed->revision==review->revision+1);
+    check(changed->avatar_pixels->rgba==pixels.rgba);
+    check(db.set_reviewed_avatar("a",changed->revision,pixels)==key);
+    check(db.active_identity()->revision==changed->revision);
+    reject([&]{db.set_reviewed_avatar("a",review->revision,{1,1,{3,2,1,255}});});
+    check(db.active_identity()->avatar_pixels->rgba==pixels.rgba);
+    check(db.recap("a").seconds==15);
+    Store restored(":memory:");
+    restored.import_profile(db.export_profile("a"));restored.select_profile("a");
+    check(restored.active_identity()->avatar_pixels->rgba==pixels.rgba);
+    check(restored.active_identity()->profile.name=="Renamed");
+}
 int main(){
     migration_fixture();
+    reviewed_avatar_fixture();
     Store db(":memory:");check(!db.active_identity());
     db.create_and_select_profile("a","Player");
     auto first=db.active_identity();check(first&&first->revision==1&&first->native.empty());
