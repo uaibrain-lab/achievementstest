@@ -98,11 +98,30 @@ std::size_t Ps4TrophyAdapter::drain(){
         ++n;
     }
 }
+void Ps4TrophyAdapter::pause(){
+    if(!token_||paused_)return;
+    {std::lock_guard<std::mutex> lock(mutex_);accepting_=false;}
+    drain();
+    if(!service_.pause(token_))throw std::runtime_error("PS4 session pause rejected");
+    paused_=true;
+}
+void Ps4TrophyAdapter::resume(){
+    if(!token_||!paused_)return;
+    if(!service_.resume(token_))throw std::runtime_error("PS4 session resume rejected");
+    paused_=false;
+    std::lock_guard<std::mutex> lock(mutex_);
+    accepting_=true;
+}
+void Ps4TrophyAdapter::checkpoint(){
+    if(!token_)return;
+    if(!paused_)drain();
+    if(!service_.checkpoint(token_))throw std::runtime_error("PS4 checkpoint rejected");
+}
 void Ps4TrophyAdapter::finish(){
     if(!token_)return;
     {std::lock_guard<std::mutex> lock(mutex_);accepting_=false;}
     drain();
     if(!service_.finish(token_))throw std::runtime_error("trophy session finish rejected");
-    token_=0;
+    token_=0;paused_=false;
 }
 }
