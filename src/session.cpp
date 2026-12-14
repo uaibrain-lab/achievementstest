@@ -33,7 +33,7 @@ void SessionService::persist(Active& a){
         a.persisted_seconds=a.session.active_seconds;
     }
 }
-SessionToken SessionService::start(std::string id,std::string p,std::string g,std::string source,std::int64_t started){
+SessionToken SessionService::start(std::string id,std::string p,std::string g,std::string source,std::int64_t started,std::optional<NativeIdentity> native){
     validate(id);
     if(started<=0)throw std::invalid_argument("invalid session timestamp");
     std::lock_guard<std::mutex> lock(mutex_);
@@ -46,7 +46,7 @@ SessionToken SessionService::start(std::string id,std::string p,std::string g,st
     std::string notification_owner=changed_profile?p:std::string{};
     // Empty source is a play-time-only session, with no unlock authority.
     Active candidate{generation_+1,{std::move(id),std::move(p),std::move(g),started,0},std::move(source),now_()};
-    store_.begin_live_session(candidate.session);
+    store_.begin_live_session(candidate.session,native);
     if(changed_profile){
         notifications_.clear();omitted_=0;notification_profile_.swap(notification_owner);
     }
