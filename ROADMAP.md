@@ -22,7 +22,7 @@ Status: implementation started 2026-12-13. Code presence is not hardware validat
 - [x] Initial bounded local PS2 scalar predicate evaluator, consecutive-frame conditions and false-to-true arming; separate rule IDs and read-only memory sampling.
 - [ ] Actual authorized/independently authored rule sets, verified revision mappings, richer rule semantics, save-state/reset behavior and Switch evaluator.
 - [x] Played-game history without unlocks and idempotent completed-session time storage.
-- [x] Profile enumeration, rename and local avatar selection APIs.
+- [x] Profile enumeration, rename and local avatar selection APIs; atomic create-and-select and live-session guard on selection/rename; regression fixture authored.
 - [x] Native fixed-target monotonic counter storage (schema v4); reaching target never awards without engine event.
 - [x] Session coordinator with monotonic active time, pause/resume/finish, retryable close and stale-token rejection; test source.
 - [x] Schema v6 durable live-session checkpoint, atomic finalization/startup recovery, time-only sessions and synthetic recovery tests.

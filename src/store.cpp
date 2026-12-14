@@ -176,10 +176,28 @@ std::optional<std::string> Store::active_profile() const{
     Statement q(impl_->db,"SELECT profile_id FROM active_profile WHERE singleton=1");
     if(q.row())return q.str(0);return std::nullopt;
 }
+namespace {
+void require_idle_profile_change(sqlite3* db){
+    Statement q(db,"SELECT 1 FROM live_session WHERE singleton=1");
+    if(q.row())throw std::logic_error("profile change during live session");
+}
+void select_profile_locked(sqlite3* db,const std::string& id){
+    Statement q(db,"INSERT INTO active_profile(singleton,profile_id) VALUES(1,?) ON CONFLICT(singleton) DO UPDATE SET profile_id=excluded.profile_id");
+    q.bind(1,id);q.run();
+}
+}
 void Store::select_profile(const std::string& id){
     required(id);std::lock_guard<std::mutex> lock(impl_->mutex);
-    Statement q(impl_->db,"INSERT INTO active_profile(singleton,profile_id) VALUES(1,?) ON CONFLICT(singleton) DO UPDATE SET profile_id=excluded.profile_id");
-    q.bind(1,id);q.run();
+    Transaction tx(impl_->db);require_idle_profile_change(impl_->db);
+    select_profile_locked(impl_->db,id);tx.commit();
+}
+void Store::create_and_select_profile(const std::string& id,const std::string& name){
+    required(id);required(name);
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    auto db=impl_->db;Transaction tx(db);require_idle_profile_change(db);
+    Statement q(db,"INSERT INTO profiles(id,name) VALUES(?,?)");
+    q.bind(1,id);q.bind(2,name);q.run();
+    select_profile_locked(db,id);tx.commit();
 }
 namespace {
 void write_legacy(sqlite3* db,const std::string& p,const std::vector<LegacyPlay>& rows){
@@ -224,8 +242,10 @@ void Store::import_legacy(const std::string& p,const std::vector<LegacyPlay>& ro
 void Store::rename_profile(const std::string& id,const std::string& name){
     required(id);required(name);
     std::lock_guard<std::mutex> lock(impl_->mutex);
+    Transaction tx(impl_->db);require_idle_profile_change(impl_->db);
     Statement q(impl_->db,"UPDATE profiles SET name=? WHERE id=?");q.bind(1,name);q.bind(2,id);q.run();
     if(!sqlite3_changes(impl_->db))throw std::invalid_argument("unknown profile");
+    tx.commit();
 }
 namespace {
 std::string put_image_locked(sqlite3* db,const Image& img){

@@ -122,6 +122,8 @@ public:
     // Existing records win; conflicting session identities reject the entire import.
     ImportSummary import_profile(const ProfileSnapshot& snapshot);
     void create_profile(const std::string& id, const std::string& name);
+    // Atomic creation and activation. Rejects any live guest session.
+    void create_and_select_profile(const std::string& id,const std::string& name);
     std::vector<ProfileInfo> profiles() const;
     std::optional<std::string> active_profile() const;
     void select_profile(const std::string& id);
