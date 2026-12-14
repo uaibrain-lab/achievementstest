@@ -23,6 +23,12 @@ public:
     std::size_t drain();
     std::uint64_t dropped() const;
     // Host calls only after Xenia has stopped producing callbacks.
+    // Serial host worker: quiesce guest callbacks before pause, then
+    // resume before guest execution. Checkpoint periodically while running.
+    // Accepted awards are drained before pausing; permanent history survives.
+    void pause();
+    void resume();
+    void checkpoint();
     void finish();
     static std::string game_id(std::uint32_t title_id);
     static std::string achievement_id(std::uint32_t id);
