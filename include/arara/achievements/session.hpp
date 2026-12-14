@@ -24,6 +24,9 @@ public:
     explicit SessionService(Store& store,Now now = []{return Clock::now();});
     SessionToken start(std::string session_id,std::string profile,std::string game,
                        std::string source,std::int64_t started_at);
+    // Call from the serial worker at least every 15s while the guest runs.
+    // Time gaps beyond 30s are discarded rather than counting suspension.
+    bool checkpoint(SessionToken token);
     bool pause(SessionToken token);
     bool resume(SessionToken token);
     // Freezes time on first attempt. If persistence throws, retry the same token.
@@ -39,9 +42,11 @@ private:
         Clock::time_point since;
         Clock::duration elapsed{};
         bool paused=false,closing=false;
+        std::int64_t persisted_seconds=0;
     };
     bool matches(SessionToken token) const;
     void accumulate(Active& a);
+    void persist(Active& a);
     Store& store_;
     Now now_;
     std::mutex mutex_;

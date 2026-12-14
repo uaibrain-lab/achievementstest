@@ -91,7 +91,7 @@ struct Store::Impl {
             Transaction migration(db);
             int version;
             {Statement s(db,"PRAGMA user_version");if(!s.row())throw std::runtime_error("missing schema version");version=static_cast<int>(s.num(0));}
-            if(version>5)throw std::runtime_error("unsupported newer achievement schema");
+            if(version>6)throw std::runtime_error("unsupported newer achievement schema");
             if(version==0) exec(db,R"SQL(
 CREATE TABLE IF NOT EXISTS profiles(id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS games(id TEXT PRIMARY KEY NOT NULL, platform TEXT NOT NULL, title TEXT NOT NULL, artwork TEXT NOT NULL, installed INTEGER NOT NULL DEFAULT 0 CHECK(installed IN(0,1)));
@@ -123,6 +123,13 @@ CREATE TABLE legacy_play(origin TEXT NOT NULL REFERENCES legacy_origins(origin),
 CREATE VIEW all_play AS SELECT profile_id,game_id,active_seconds AS seconds,1 AS launches,started_at AS recent FROM played_sessions
 UNION ALL SELECT o.profile_id,l.game_id,l.seconds,l.launches,l.last_played FROM legacy_play l JOIN legacy_origins o ON o.origin=l.origin;
 PRAGMA user_version=5;
+)SQL");
+            if(version<6)exec(db,R"SQL(
+CREATE TABLE live_session(singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+id TEXT NOT NULL,profile_id TEXT NOT NULL REFERENCES profiles(id),
+game_id TEXT NOT NULL REFERENCES games(id),started_at INTEGER NOT NULL CHECK(started_at>0),
+active_seconds INTEGER NOT NULL CHECK(active_seconds BETWEEN 0 AND 31536000));
+PRAGMA user_version=6;
 )SQL");
             migration.commit();
         } catch (...) {sqlite3_close(db);throw;}
@@ -350,13 +357,73 @@ void Store::import_metadata(const MetadataCatalog& catalog){
     for(const auto& d:catalog.definitions)write_definition(impl_->db,d,true);
     tx.commit();
 }
+namespace {
+void validate_session(const PlayedSession& p){
+    required(p.id);required(p.profile_id);required(p.game_id);
+    if(p.started_at<=0||p.active_seconds<0||p.active_seconds>31536000)
+        throw std::invalid_argument("invalid session");
+}
+std::optional<PlayedSession> read_live(sqlite3* db){
+    Statement q(db,"SELECT id,profile_id,game_id,started_at,active_seconds FROM live_session WHERE singleton=1");
+    if(!q.row())return {};
+    return PlayedSession{q.str(0),q.str(1),q.str(2),q.num(3),q.num(4)};
+}
+void verify_live(const PlayedSession& actual,const PlayedSession& requested){
+    if(actual.id!=requested.id||actual.profile_id!=requested.profile_id||
+       actual.game_id!=requested.game_id||actual.started_at!=requested.started_at||
+       requested.active_seconds<actual.active_seconds)
+        throw std::invalid_argument("live session identity or duration conflict");
+}
+void insert_completed(sqlite3* db,const PlayedSession& p){
+    Statement q(db,"INSERT INTO played_sessions(id,profile_id,game_id,started_at,active_seconds) VALUES(?,?,?,?,?) ON CONFLICT(profile_id,id) DO UPDATE SET id=excluded.id WHERE played_sessions.game_id=excluded.game_id AND played_sessions.started_at=excluded.started_at AND played_sessions.active_seconds=excluded.active_seconds");
+    q.bind(1,p.id);q.bind(2,p.profile_id);q.bind(3,p.game_id);q.bind(4,p.started_at);q.bind(5,p.active_seconds);q.run();
+    if(!sqlite3_changes(db))throw std::invalid_argument("session identity conflict");
+}
+}
+void Store::begin_live_session(const PlayedSession& p){
+    validate_session(p);if(p.active_seconds!=0)throw std::invalid_argument("nonzero initial duration");
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    auto db=impl_->db;Transaction tx(db);
+    {
+        Statement q(db,"SELECT 1 FROM played_sessions WHERE profile_id=? AND id=?");
+        q.bind(1,p.profile_id);q.bind(2,p.id);if(q.row())throw std::invalid_argument("completed session ID reused");
+    }
+    if(read_live(db))throw std::logic_error("live session already exists");
+    Statement q(db,"INSERT INTO live_session(singleton,id,profile_id,game_id,started_at,active_seconds) VALUES(1,?,?,?,?,0)");
+    q.bind(1,p.id);q.bind(2,p.profile_id);q.bind(3,p.game_id);q.bind(4,p.started_at);q.run();tx.commit();
+}
+void Store::checkpoint_live_session(const PlayedSession& p){
+    validate_session(p);std::lock_guard<std::mutex> lock(impl_->mutex);
+    auto db=impl_->db;Transaction tx(db);
+    auto actual=read_live(db);
+    if(!actual)throw std::logic_error("no live session");
+    verify_live(*actual,p);
+    Statement q(db,"UPDATE live_session SET active_seconds=? WHERE singleton=1");
+    q.bind(1,p.active_seconds);q.run();tx.commit();
+}
+void Store::finish_live_session(const PlayedSession& p){
+    validate_session(p);std::lock_guard<std::mutex> lock(impl_->mutex);
+    auto db=impl_->db;Transaction tx(db);
+    auto actual=read_live(db);
+    if(!actual)throw std::logic_error("no live session");
+    verify_live(*actual,p);
+    insert_completed(db,p);exec(db,"DELETE FROM live_session WHERE singleton=1");tx.commit();
+}
+bool Store::recover_live_session(){
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    auto db=impl_->db;Transaction tx(db);
+    auto actual=read_live(db);
+    if(!actual){tx.commit();return false;}
+    insert_completed(db,*actual);exec(db,"DELETE FROM live_session WHERE singleton=1");tx.commit();return true;
+}
 void Store::record_session(const PlayedSession& p){
     required(p.id);required(p.profile_id);required(p.game_id);
     if(p.started_at<=0||p.active_seconds<0||p.active_seconds>31536000)throw std::invalid_argument("invalid session");
     std::lock_guard<std::mutex> lock(impl_->mutex);
-    Statement s(impl_->db,"INSERT INTO played_sessions(id,profile_id,game_id,started_at,active_seconds) VALUES(?,?,?,?,?) ON CONFLICT(profile_id,id) DO UPDATE SET id=excluded.id WHERE played_sessions.game_id=excluded.game_id AND played_sessions.started_at=excluded.started_at AND played_sessions.active_seconds=excluded.active_seconds");
-    s.bind(1,p.id);s.bind(2,p.profile_id);s.bind(3,p.game_id);s.bind(4,p.started_at);s.bind(5,p.active_seconds);s.run();
-    if(!sqlite3_changes(impl_->db))throw std::invalid_argument("session identity conflict");
+    auto db=impl_->db;Transaction tx(db);
+    auto live=read_live(db);
+    if(live&&live->profile_id==p.profile_id&&live->id==p.id)throw std::invalid_argument("live session identity conflict");
+    insert_completed(db,p);tx.commit();
 }
 bool Store::can_start_native_session(const std::string& p,const std::string& g,const std::string& source) const{
     required(p);required(g);required(source);
@@ -566,6 +633,8 @@ ImportSummary Store::import_profile(const ProfileSnapshot& data){
         }
     }
     for(const auto& p:data.sessions){
+        auto live=read_live(db);
+        if(live&&live->profile_id==p.profile_id&&live->id==p.id)throw std::invalid_argument("backup conflicts with live session");
         Statement q(db,"SELECT game_id,started_at,active_seconds FROM played_sessions WHERE profile_id=? AND id=?");q.bind(1,p.profile_id);q.bind(2,p.id);
         if(q.row()){
             if(q.str(0)!=p.game_id||q.num(1)!=p.started_at||q.num(2)!=p.active_seconds)throw std::invalid_argument("backup session conflict");

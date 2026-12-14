@@ -146,6 +146,12 @@ public:
     void import_metadata(const MetadataCatalog& catalog);
     // Completed sessions are immutable, idempotent and profile-scoped.
     void record_session(const PlayedSession& session);
+    // One live session per database, owned by the sole launcher coordinator.
+    // Recover only at process startup, before any guest can run.
+    void begin_live_session(const PlayedSession& session);
+    void checkpoint_live_session(const PlayedSession& session);
+    void finish_live_session(const PlayedSession& session);
+    bool recover_live_session();
     // Validate native session context before accepting callbacks.
     bool can_start_native_session(const std::string& profile,const std::string& game,const std::string& source) const;
     // Monotonic, fixed-target counters from trusted adapters; never unlock automatically.

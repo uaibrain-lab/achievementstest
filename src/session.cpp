@@ -6,12 +6,16 @@ namespace arara::achievements {
 namespace {
 constexpr std::size_t queue_limit=64;
 constexpr auto max_duration=std::chrono::hours(24*365);
+constexpr auto max_gap=std::chrono::seconds(30);
+constexpr std::int64_t checkpoint_interval=15;
 void validate(const std::string& id){
     if(id.empty()||id.size()>512||id.find('\0')!=std::string::npos)throw std::invalid_argument("invalid session identity");
 }
 }
 SessionService::SessionService(Store& store,Now now):store_(store),now_(std::move(now)){
     if(!now_)throw std::invalid_argument("missing clock");
+    // Sole long-lived service, created once at process startup.
+    store_.recover_live_session();
 }
 bool SessionService::matches(SessionToken token) const{return active_&&active_->token==token;}
 void SessionService::accumulate(Active& a){
@@ -19,26 +23,45 @@ void SessionService::accumulate(Active& a){
     if(at<a.since)throw std::runtime_error("monotonic clock moved backwards");
     auto remaining=std::chrono::duration_cast<Clock::duration>(max_duration)-a.elapsed;
     auto delta=at-a.since;
-    a.elapsed+=delta>remaining?remaining:delta;
+    if(delta<=max_gap)a.elapsed+=delta>remaining?remaining:delta;
     a.since=at;
+}
+void SessionService::persist(Active& a){
+    a.session.active_seconds=std::chrono::duration_cast<std::chrono::seconds>(a.elapsed).count();
+    if(a.session.active_seconds!=a.persisted_seconds){
+        store_.checkpoint_live_session(a.session);
+        a.persisted_seconds=a.session.active_seconds;
+    }
 }
 SessionToken SessionService::start(std::string id,std::string p,std::string g,std::string source,std::int64_t started){
     validate(id);
     if(started<=0)throw std::invalid_argument("invalid session timestamp");
     std::lock_guard<std::mutex> lock(mutex_);
     if(active_)throw std::logic_error("finish active session first");
-    if(!store_.can_start_native_session(p,g,source))throw std::invalid_argument("invalid native session context");
+    if(!source.empty()&&!store_.can_start_native_session(p,g,source))throw std::invalid_argument("invalid native session context");
     if(generation_==std::numeric_limits<SessionToken>::max())throw std::overflow_error("session token exhausted");
     // Never show an old profile's toast after a profile switch.
     if(notification_profile_!=p){notifications_.clear();omitted_=0;notification_profile_=p;}
-    active_=Active{++generation_,{std::move(id),std::move(p),std::move(g),started,0},std::move(source),now_()};
+    // Empty source is a play-time-only session, with no unlock authority.
+    Active candidate{generation_+1,{std::move(id),std::move(p),std::move(g),started,0},std::move(source),now_()};
+    store_.begin_live_session(candidate.session);
+    active_=std::move(candidate);++generation_;
     return generation_;
+}
+bool SessionService::checkpoint(SessionToken token){
+    std::lock_guard<std::mutex> lock(mutex_);
+    if(!matches(token)||active_->closing)return false;
+    auto& a=*active_;
+    if(!a.paused)accumulate(a);
+    const auto seconds=std::chrono::duration_cast<std::chrono::seconds>(a.elapsed).count();
+    if(seconds-a.persisted_seconds>=checkpoint_interval||a.paused)persist(a);
+    return true;
 }
 bool SessionService::pause(SessionToken token){
     std::lock_guard<std::mutex> lock(mutex_);
     if(!matches(token)||active_->closing)return false;
     if(!active_->paused){accumulate(*active_);active_->paused=true;}
-    return true;
+    persist(*active_);return true;
 }
 bool SessionService::resume(SessionToken token){
     std::lock_guard<std::mutex> lock(mutex_);
@@ -55,7 +78,7 @@ bool SessionService::finish(SessionToken token){
         a.session.active_seconds=std::chrono::duration_cast<std::chrono::seconds>(a.elapsed).count();
         a.closing=true;
     }
-    store_.record_session(a.session);
+    store_.finish_live_session(a.session);
     active_.reset();
     return true;
 }
@@ -63,6 +86,7 @@ EventResult SessionService::unlock(SessionToken token,const std::string& id,std:
     std::lock_guard<std::mutex> lock(mutex_);
     if(!matches(token)||active_->closing||active_->paused)return EventResult::inactive;
     const auto& a=*active_;
+    if(a.source.empty())return EventResult::unsupported;
     // Allocate the profile string before the durable commit. Notification
     // allocation failure cannot undo or repeat a stored achievement.
     Notification n{a.session.profile_id,{}};
@@ -79,6 +103,7 @@ bool SessionService::counter(SessionToken token,const std::string& id,std::int64
     std::lock_guard<std::mutex> lock(mutex_);
     if(!matches(token)||active_->closing||active_->paused)return false;
     const auto& a=*active_;
+    if(a.source.empty())return false;
     return store_.record_native_progress(a.session.profile_id,a.session.game_id,a.source,id,current,target);
 }
 NotificationBatch SessionService::take_notifications(const std::string& profile){

@@ -25,7 +25,8 @@ Status: implementation started 2026-12-13. Code presence is not hardware validat
 - [x] Profile enumeration, rename and local avatar selection APIs.
 - [x] Native fixed-target monotonic counter storage (schema v4); reaching target never awards without engine event.
 - [x] Session coordinator with monotonic active time, pause/resume/finish, retryable close and stale-token rejection; test source.
-- [ ] Crash recovery for live sessions, native counter target reconciliation and actual host lifecycle hooks.
+- [x] Schema v6 durable live-session checkpoint, atomic finalization/startup recovery, time-only sessions and synthetic recovery tests.
+- [ ] Actual host periodic checkpoint/pause/suspend integration, native counter target reconciliation and crash validation.
 - [x] Versioned .araraprofile stream codec and transactional local progress restore; idempotent merge, existing records win, conflicting sessions reject, no imported engine capability.
 - [ ] Portal/UI preview, atomic external-file write, save/session-Pulse packaging, stronger integrity options and actual cross-console test.
 
