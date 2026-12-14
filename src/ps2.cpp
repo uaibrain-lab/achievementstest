@@ -58,7 +58,7 @@ Ps2RuleAdapter::Ps2RuleAdapter(Store& s,SessionService& v,std::string profile,st
         states_.push_back(std::move(state));
     }
 }
-Ps2MemoryBinding Ps2RuleAdapter::begin(const std::string& sid,std::int64_t at){
+Ps2MemoryBinding Ps2RuleAdapter::begin(const std::string& sid,std::int64_t at,bool initially_paused){
     if(token_)throw std::logic_error("PS2 rule session already active");
     auto existing=store_.resolve_game("ps2","ra-hash",binding_.hash);
     game_=existing?*existing:"ps2:elf:"+binding_.hash;
@@ -70,6 +70,8 @@ Ps2MemoryBinding Ps2RuleAdapter::begin(const std::string& sid,std::int64_t at){
         store_.upsert_definition({game_,"arara-ps2:"+binding_.hash+":"+r.id,"arara-ps2",
             r.title,r.description,"","",r.points,r.secret,true});
     token_=service_.start(sid,profile_,game_,"arara-ps2",at);
+    if(initially_paused&&!service_.pause(token_))throw std::runtime_error("PS2 initial pause rejected");
+    paused_=initially_paused;
     auto history=store_.history(profile_);
     std::lock_guard<std::mutex> lock(mutex_);
     for(std::size_t i=0;i<states_.size();++i){
@@ -77,7 +79,7 @@ Ps2MemoryBinding Ps2RuleAdapter::begin(const std::string& sid,std::int64_t at){
         auto id="arara-ps2:"+binding_.hash+":"+rules_[i].id;
         st.queued=std::any_of(history.begin(),history.end(),[&](const Unlock& u){return u.game_id==game_&&u.achievement_id==id;});
     }
-    epoch_.reset();accepting_=true;return binding_;
+    epoch_.reset();accepting_=!paused_;return binding_;
 }
 void Ps2RuleAdapter::receive(void* ctx,std::uint64_t epoch,const std::uint32_t* values,std::uint32_t count) noexcept{
     if(!ctx||!values)return;
@@ -117,6 +119,26 @@ std::size_t Ps2RuleAdapter::drain(){
         {std::lock_guard<std::mutex> lock(mutex_);queue_.pop_front();}
         ++n;
     }
+}
+void Ps2RuleAdapter::pause(){
+    if(!token_)return;
+    {std::lock_guard<std::mutex> lock(mutex_);accepting_=false;}
+    if(paused_)return;
+    drain();
+    if(!service_.pause(token_))throw std::runtime_error("PS2 session pause rejected");
+    paused_=true;
+}
+void Ps2RuleAdapter::resume(){
+    if(!token_||!paused_)return;
+    if(!service_.resume(token_))throw std::runtime_error("PS2 session resume rejected");
+    paused_=false;
+    std::lock_guard<std::mutex> lock(mutex_);
+    epoch_.reset();accepting_=true;
+}
+void Ps2RuleAdapter::checkpoint(){
+    if(!token_)return;
+    if(!paused_)drain();
+    if(!service_.checkpoint(token_))throw std::runtime_error("PS2 session checkpoint rejected");
 }
 void Ps2RuleAdapter::finish(){
     if(!token_)return;
