@@ -18,6 +18,11 @@ std::string title_hex(std::uint32_t id){
     for(int i=7;i>=0;--i){out[i]=digits[id&15];id>>=4;}
     return out;
 }
+std::string xuid_hex(std::uint64_t id){
+    const char* digits="0123456789abcdef";std::string out(16,'0');
+    for(int i=15;i>=0;--i){out[i]=digits[id&15];id>>=4;}
+    return out;
+}
 std::int64_t unix_now(){
     return std::chrono::duration_cast<std::chrono::seconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
@@ -57,7 +62,8 @@ void XeniaAdapter::begin(const std::string& sid,const std::string& title,std::in
     if(a.token)throw std::logic_error("already started");
     a.store.upsert_game({a.game,"xbox360",title,""});
     a.store.add_alias({"xbox360","native-title",title_hex(a.title),a.game});
-    a.token=a.service.start(sid,a.profile,a.game,"xenia",timestamp);
+    a.token=a.service.start(sid,a.profile,a.game,"xenia",timestamp,
+        NativeIdentity{"xbox360",xuid_hex(a.xuid)});
     std::lock_guard<std::mutex> lock(a.mutex);a.accepting=true;
 }
 int XeniaAdapter::receive(void* ctx,std::uint32_t kind,std::uint64_t xuid,std::uint32_t title_id,
