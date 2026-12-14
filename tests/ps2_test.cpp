@@ -1,4 +1,7 @@
 #include "arara/achievements/ps2.hpp"
+#include "arara/achievements/ps2_worker.hpp"
+#include <chrono>
+#include <thread>
 #include <stdexcept>
 #include <iostream>
 using namespace arara::achievements;
@@ -27,6 +30,36 @@ int main(){
     sample(2,0,0);sample(2,3,100);sample(2,3,100);
     check(a.drain()==0&&service.take_notifications("p").entries.size()==1);
     a.finish();
+    // Preparation happens in the worker; paused boot must not award.
+    Ps2SessionWorker worker(db,service,"q","Fixture",hash,0x12345678,{rule},"s2",200);
+    auto sample_worker=[&](std::uint32_t x,std::uint32_t y){
+        std::uint32_t values[]={x,y};Ps2SessionWorker::receive(&worker,10,values,2);
+    };
+    auto await=[&](auto predicate){
+        const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+        while(!predicate()&&std::chrono::steady_clock::now()<deadline)
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        check(predicate());
+    };
+    sample_worker(0,0);sample_worker(3,100);sample_worker(3,100);
+    check(!worker.sampling()&&db.history("q").empty());
+    worker.post(Ps2Phase::running);await([&]{return worker.sampling();});
+    sample_worker(3,100);sample_worker(3,100);
+    check(db.history("q").empty());
+    sample_worker(0,0);sample_worker(3,100);sample_worker(3,100);
+    worker.post(Ps2Phase::paused);check(!worker.sampling());
+    await([&]{return db.history("q").size()==1;});
+    sample_worker(0,0);sample_worker(3,100);sample_worker(3,100);
+    worker.post(Ps2Phase::running);await([&]{return worker.sampling();});
+    worker.post(Ps2Phase::stopping);worker.post(Ps2Phase::released);
+    await([&]{return worker.finished();});check(!worker.failed());
+    check(db.history("p").size()==1&&db.history("q").size()==1);
+    // A failed native release must stop accepting samples, even if the callback
+    // context remains alive until process exit.
+    Ps2SessionWorker failed(db,service,"q","Fixture",hash,0x12345678,{rule},"s3",300);
+    failed.post(Ps2Phase::running);await([&]{return failed.sampling();});
+    failed.post(Ps2Phase::faulted);check(!failed.sampling());
+    await([&]{return failed.finished();});check(failed.failed());
     auto bad=rule;bad.all[0].address=32*1024*1024;
     bool rejected=false;try{Ps2RuleAdapter b(db,service,"p","Fixture",hash,1,{bad});}catch(const std::invalid_argument&){rejected=true;}
     check(rejected);
