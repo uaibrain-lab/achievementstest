@@ -93,6 +93,11 @@ Status: implementation started 2026-12-13. Code presence is not hardware validat
 - Portal must capture active_identity at staging, retain the revision with its existing local-only review serial, and call this method on approval. This rejects stale revisions or a different active profile at commit; host still owns UI/session admission and invalidation of previews on profile switch. No engine avatar application implied.
 - Regression covers rename, wrong active profile, live session, malformed image, exact replay, backup round-trip; v7 migration fixture now drops the v9 trigger when simulating the older schema.
 
+## Handoff — reviewed profile editing (2026-12-14)
+- Core a41f870 passed portable Configure/Build/Test (49210962267). The existing host branch already implements new profile creation with the shared keyboard and Store::create_and_select_profile; do not duplicate it.
+- rename_profile accepts the optional reviewed revision and validates the active identity and idle state transactionally. The local editor must capture ID/revision at keyboard open, not after text entry. Preset avatars must use set_reviewed_avatar with the revision at picker open; no separate put_image/set_avatar.
+- Central must reconcile the isolated UI change without losing its own portal gates, invalidate stale reviews on external profile changes, preserve five menu routes in order and test UWP controller/keyboard behavior. Engine identity and save/Pulse isolation remain separate gates.
+
 ## Release gates
 - [ ] Automated tests: database failures, corruption recovery, imports, identity, updates, offline, profile isolation.
 - [ ] Actual Xbox Series S UWP build, runtime testing, frame-time budget, controller-only navigation.
