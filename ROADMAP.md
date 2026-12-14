@@ -78,6 +78,11 @@ Status: implementation started 2026-12-13. Code presence is not hardware validat
 - Failed admission leaves the previous notification owner and pending awards intact. Regression covers rejection before/after profile selection, unchanged time/history, reusable session ID and generation.
 - Central: handle admission refusal without starting achievement callbacks for the wrong profile; preserve G0, do not treat this as proof of native account or Pulse isolation. Core CI and UWP runtime validation remain to be confirmed.
 
+## Handoff — native identity ownership (2026-12-14)
+- Schema v8 migrates all existing v7 bindings into device-local account ownership reservations. Detach removes only the active binding; same-profile reattachment is supported. Other profiles cannot claim the reserved UID/XUID, even after detach. No native save modification, account generation or transfer between people. Older already-detached v7 accounts cannot be reconstructed; any transfer/release requires a future separately verified migration.
+- For local approval, central must pass the reviewed profile ID and identity revision to bind_native_identity/unbind_native_identity. Transaction rejects stale revision, wrong active profile or live session. Omitted revision is for trusted non-interactive callers only. Portable backup remains v3 and carries no native ownership.
+- Previous admission candidate f21800f passed portable CI run 49208954062 (Configure, Build, Test). New ownership regression requires its own candidate validation; UWP/native provisioning remains central-owned and unverified.
+
 ## Release gates
 - [ ] Automated tests: database failures, corruption recovery, imports, identity, updates, offline, profile isolation.
 - [ ] Actual Xbox Series S UWP build, runtime testing, frame-time budget, controller-only navigation.
