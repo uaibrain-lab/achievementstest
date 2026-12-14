@@ -83,6 +83,11 @@ Status: implementation started 2026-12-13. Code presence is not hardware validat
 - For local approval, central must pass the reviewed profile ID and identity revision to bind_native_identity/unbind_native_identity. Transaction rejects stale revision, wrong active profile or live session. Omitted revision is for trusted non-interactive callers only. Portable backup remains v3 and carries no native ownership.
 - Previous admission candidate f21800f passed portable CI run 49208954062 (Configure, Build, Test). New ownership regression requires its own candidate validation; UWP/native provisioning remains central-owned and unverified.
 
+## Handoff — portable restore consistency (2026-12-14)
+- Schema v9 removes obsolete counters for earned trophies and clears matching counters atomically whenever a native or imported permanent unlock is inserted. Older portable v3 backups remain readable; their counters never resurrect progress on an already earned trophy. No trophy, play-time history, profile, save or Pulse is removed.
+- Store now refuses every profile restore while a durable live session exists, under the same write transaction as admission. A portal approval racing gameplay fails and requires new local review; does not activate an imported profile. Central must continue to gate untracked guest/boot work and surface existing restore failure state.
+- Schema v8 candidate 85fa10f passed portable Configure/Build/Test, run 49209233508. New tests cover older/newer backup merge and portal admission race; schema v9 and UWP validation remain separate.
+
 ## Release gates
 - [ ] Automated tests: database failures, corruption recovery, imports, identity, updates, offline, profile isolation.
 - [ ] Actual Xbox Series S UWP build, runtime testing, frame-time budget, controller-only navigation.
