@@ -34,6 +34,8 @@ public:
     std::string game_id() const{return game_;}
 private:
     struct Award{int id,platinum;std::int64_t timestamp;};
+    // Reconcile only from verified dependencies and durable local history.
+    void reconcile_platinum(const std::vector<Unlock>& history);
     Store& store_;SessionService& service_;
     std::string profile_,game_,title_,set_;
     std::vector<TrophyDefinition> definitions_;
