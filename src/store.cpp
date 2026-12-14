@@ -485,6 +485,14 @@ void Store::begin_live_session(const PlayedSession& p){
         q.bind(1,p.profile_id);q.bind(2,p.id);if(q.row())throw std::invalid_argument("completed session ID reused");
     }
     if(read_live(db))throw std::logic_error("live session already exists");
+    // Admission and profile selection share this transaction/mutex. A stale
+    // host snapshot must never attribute a new session to another player.
+    // Keep explicit-profile standalone clients compatible until they select one.
+    {
+        Statement selected(db,"SELECT profile_id FROM active_profile WHERE singleton=1");
+        if(selected.row()&&selected.str(0)!=p.profile_id)
+            throw std::invalid_argument("session profile is not active");
+    }
     Statement q(db,"INSERT INTO live_session(singleton,id,profile_id,game_id,started_at,active_seconds) VALUES(1,?,?,?,?,0)");
     q.bind(1,p.id);q.bind(2,p.profile_id);q.bind(3,p.game_id);q.bind(4,p.started_at);q.run();tx.commit();
 }
