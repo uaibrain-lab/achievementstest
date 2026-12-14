@@ -18,17 +18,19 @@ Ps2SessionWorker::~Ps2SessionWorker(){
 void Ps2SessionWorker::receive(void* ctx,std::uint64_t epoch,const std::uint32_t* values,std::uint32_t count) noexcept{
     if(!ctx)return;
     auto& self=*static_cast<Ps2SessionWorker*>(ctx);
-    if(!self.finished_.load()&&!self.failed_.load())Ps2RuleAdapter::receive(&self.adapter_,epoch,values,count);
+    if(self.sampling_.load()&&!self.finished_.load()&&!self.failed_.load())Ps2RuleAdapter::receive(&self.adapter_,epoch,values,count);
 }
 void Ps2SessionWorker::post(Ps2Phase phase) noexcept{
     try{
         std::lock_guard<std::mutex> lock(mutex_);
         if(terminal_||finished_.load())return;
+        if(phase!=Ps2Phase::running)sampling_.store(false);
+        if(phase==Ps2Phase::faulted)failed_.store(true);
         const bool end=phase==Ps2Phase::released||phase==Ps2Phase::faulted;
         if(size_&&pending_[(head_+size_-1)%pending_.size()]==phase)return;
         if(size_==pending_.size()){
             // Never silently lose lifecycle edges and keep awarding. Fail closed.
-            failed_.store(true);terminal_=true;head_=0;size_=1;pending_[0]=Ps2Phase::faulted;
+            sampling_.store(false);failed_.store(true);terminal_=true;head_=0;size_=1;pending_[0]=Ps2Phase::faulted;
         }else{
             pending_[(head_+size_)%pending_.size()]=phase;++size_;
             if(end)terminal_=true;
@@ -52,7 +54,12 @@ void Ps2SessionWorker::run(std::promise<Ps2MemoryBinding> ready,std::string sid,
             }
             if(have){
                 switch(phase){
-                case Ps2Phase::running:adapter_.resume();running=true;break;
+                case Ps2Phase::running:{
+                    adapter_.resume();running=true;
+                    std::lock_guard<std::mutex> lock(mutex_);
+                    if(!size_&&!terminal_&&!failed_.load())sampling_.store(true);
+                    break;
+                }
                 case Ps2Phase::paused:
                 case Ps2Phase::stopping:adapter_.pause();running=false;break;
                 case Ps2Phase::faulted:failed_.store(true);[[fallthrough]];
@@ -74,6 +81,7 @@ void Ps2SessionWorker::run(std::promise<Ps2MemoryBinding> ready,std::string sid,
         // error remains recoverable by the existing startup recovery policy.
         try{adapter_.finish();}catch(...){}
     }
+    sampling_.store(false);
     finished_.store(true);
 }
 }
