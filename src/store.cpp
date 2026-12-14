@@ -360,10 +360,12 @@ void Store::import_legacy(const std::string& p,const std::vector<LegacyPlay>& ro
     required(p);std::lock_guard<std::mutex> lock(impl_->mutex);
     Transaction tx(impl_->db);write_legacy(impl_->db,p,rows);tx.commit();
 }
-void Store::rename_profile(const std::string& id,const std::string& name){
+void Store::rename_profile(const std::string& id,const std::string& name,
+    std::optional<std::int64_t> expected_revision){
     required(id);required(name);
     std::lock_guard<std::mutex> lock(impl_->mutex);
     Transaction tx(impl_->db);require_idle_profile_change(impl_->db);
+    require_reviewed_identity(impl_->db,id,expected_revision);
     Statement q(impl_->db,"UPDATE profiles SET name=? WHERE id=?");q.bind(1,name);q.bind(2,id);q.run();
     if(!sqlite3_changes(impl_->db))throw std::invalid_argument("unknown profile");
     tx.commit();
