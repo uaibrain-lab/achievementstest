@@ -164,6 +164,11 @@ public:
     std::optional<Image> image(const std::string& key) const;
     // Empty key clears the current reference, not historic unlock snapshots.
     void set_avatar(const std::string& profile_id,const std::string& key);
+    // Local UI approval: validate the reviewed active identity and store
+    // decoded pixels plus their reference in a single write transaction.
+    // A stale review or live session leaves both the profile and assets unchanged.
+    std::string set_reviewed_avatar(const std::string& profile_id,
+        std::int64_t expected_revision,const Image& image);
     void set_game_artwork(const std::string& game_id,const std::string& key);
     void set_achievement_icon(const std::string& game_id,const std::string& achievement_id,const std::string& key);
     void upsert_game(const Game& game);
