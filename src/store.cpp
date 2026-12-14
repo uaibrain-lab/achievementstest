@@ -91,7 +91,7 @@ struct Store::Impl {
             Transaction migration(db);
             int version;
             {Statement s(db,"PRAGMA user_version");if(!s.row())throw std::runtime_error("missing schema version");version=static_cast<int>(s.num(0));}
-            if(version>7)throw std::runtime_error("unsupported newer achievement schema");
+            if(version>8)throw std::runtime_error("unsupported newer achievement schema");
             if(version==0) exec(db,R"SQL(
 CREATE TABLE IF NOT EXISTS profiles(id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS games(id TEXT PRIMARY KEY NOT NULL, platform TEXT NOT NULL, title TEXT NOT NULL, artwork TEXT NOT NULL, installed INTEGER NOT NULL DEFAULT 0 CHECK(installed IN(0,1)));
@@ -140,6 +140,15 @@ CREATE TRIGGER identity_display_revision AFTER UPDATE OF name,avatar ON profiles
 WHEN OLD.name<>NEW.name OR OLD.avatar<>NEW.avatar
 BEGIN UPDATE profiles SET identity_revision=identity_revision+1 WHERE id=NEW.id; END;
 PRAGMA user_version=7;
+)SQL");
+            if(version<8)exec(db,R"SQL(
+CREATE TABLE native_account_owners(
+platform TEXT NOT NULL CHECK(platform IN('switch','xbox360')),
+account TEXT NOT NULL,profile_id TEXT NOT NULL REFERENCES profiles(id),
+PRIMARY KEY(platform,account));
+INSERT INTO native_account_owners(platform,account,profile_id)
+SELECT platform,account,profile_id FROM native_identities;
+PRAGMA user_version=8;
 )SQL");
             migration.commit();
         } catch (...) {sqlite3_close(db);throw;}
@@ -222,6 +231,26 @@ std::string canonical_account(const NativeIdentity& native){
     if(!nonzero)throw std::invalid_argument("null native account");
     return out;
 }
+void require_reviewed_identity(sqlite3* db,const std::string& profile,
+    const std::optional<std::int64_t>& revision){
+    if(!revision)return; // trusted non-interactive callers
+    Statement q(db,"SELECT p.identity_revision FROM profiles p JOIN active_profile a ON a.profile_id=p.id WHERE a.singleton=1 AND p.id=?");
+    q.bind(1,profile);
+    if(!q.row()||q.num(0)!=*revision)throw std::invalid_argument("stale identity confirmation");
+}
+void reserve_native_account(sqlite3* db,const std::string& profile,
+    const std::string& platform,const std::string& account){
+    {
+        Statement q(db,"SELECT profile_id FROM native_account_owners WHERE platform=? AND account=?");
+        q.bind(1,platform);q.bind(2,account);
+        if(q.row()){
+            if(q.str(0)!=profile)throw std::invalid_argument("native account belongs to another profile");
+            return;
+        }
+    }
+    Statement q(db,"INSERT INTO native_account_owners(platform,account,profile_id) VALUES(?,?,?)");
+    q.bind(1,platform);q.bind(2,account);q.bind(3,profile);q.run();
+}
 void bump_identity(sqlite3* db,const std::string& profile){
     Statement q(db,"UPDATE profiles SET identity_revision=identity_revision+1 WHERE id=?");
     q.bind(1,profile);q.run();
@@ -248,10 +277,13 @@ std::optional<IdentitySnapshot> Store::active_identity() const{
     }
     tx.commit();return out;
 }
-void Store::bind_native_identity(const std::string& profile,const NativeIdentity& native){
+void Store::bind_native_identity(const std::string& profile,const NativeIdentity& native,
+    std::optional<std::int64_t> expected_revision){
     required(profile);const auto account=canonical_account(native);
     std::lock_guard<std::mutex> lock(impl_->mutex);auto db=impl_->db;
     Transaction tx(db);require_idle_profile_change(db);
+    require_reviewed_identity(db,profile,expected_revision);
+    reserve_native_account(db,profile,native.platform,account);
     {
         Statement q(db,"SELECT account FROM native_identities WHERE profile_id=? AND platform=?");
         q.bind(1,profile);q.bind(2,native.platform);
@@ -264,10 +296,13 @@ void Store::bind_native_identity(const std::string& profile,const NativeIdentity
     q.bind(1,profile);q.bind(2,native.platform);q.bind(3,account);q.run();
     bump_identity(db,profile);tx.commit();
 }
-bool Store::unbind_native_identity(const std::string& profile,const NativeIdentity& expected){
+bool Store::unbind_native_identity(const std::string& profile,const NativeIdentity& expected,
+    std::optional<std::int64_t> expected_revision){
     required(profile);const auto account=canonical_account(expected);
     std::lock_guard<std::mutex> lock(impl_->mutex);auto db=impl_->db;
     Transaction tx(db);require_idle_profile_change(db);
+    require_reviewed_identity(db,profile,expected_revision);
+    // Keep the owner reservation even after detach: native saves may exist.
     Statement q(db,"DELETE FROM native_identities WHERE profile_id=? AND platform=? AND account=?");
     q.bind(1,profile);q.bind(2,expected.platform);q.bind(3,account);q.run();
     const bool removed=sqlite3_changes(db)!=0;
