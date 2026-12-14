@@ -109,6 +109,12 @@ Status: implementation started 2026-12-13. Code presence is not hardware validat
 - Central should keep guest boot and time-only fallback separate from refusal of an unverified native trophy session; no automatic changes to native account or save ownership. Wire actual adapters only after native account adoption and verified title/rules. No penalty for Pulse, pause or save states.
 - Prior lifecycle candidate 7e08324 passed portable CI run 49214032135. New XUID/UID fixtures cover missing, mismatched, foreign and correct identity. UWP and real-game validation remain separate.
 
+## Handoff — PS4 permanent platinum recovery (2026-12-14)
+- Native-account admission candidate e118c16 passed portable CI 49215724326.
+- PS4 adapter reconciles a missing platinum on next successful session admission from the verified required trophy set and durable per-profile unlock history. Recovered timestamp is the latest required award timestamp, not boot time; no optional trophy is inferred. Repeated boots do not duplicate awards. Native earned flags include the recovered platinum before binding.
+- A premature/missing engine platinum hint cannot block later ordinary awards. The host derives automatic platinum only when every verified prerequisite has a durable unlock. This repairs the previous interrupted two-insert path without rewriting saves or depending on Pulse. Actual GoW III NPWR/dependency metadata and integrated ABI validation remain required.
+- New fixture covers partial prior commit, repeat boot, optional trophy exclusion and hint inconsistency. Host must retain adapter until release and handle initialization/finish failure; native runtime is unchanged.
+
 ## Release gates
 - [ ] Automated tests: database failures, corruption recovery, imports, identity, updates, offline, profile isolation.
 - [ ] Actual Xbox Series S UWP build, runtime testing, frame-time budget, controller-only navigation.
