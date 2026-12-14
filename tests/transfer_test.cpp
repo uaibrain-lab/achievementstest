@@ -19,7 +19,9 @@ int main(){
     check(transfer.begin("paired-session",bytes.size()));
     check(transfer.append("paired-session",0,bytes));
     check(!transfer.approve(serial));
-    transfer.disconnect();
+    check(transfer.try_status()->phase==TransferPhase::review);
+    check(!transfer.reject(serial));
+    check(transfer.reject(transfer.status().serial));
     check(transfer.status().phase==TransferPhase::idle);
     check(transfer.begin("paired-session",bytes.size()));
     bytes.back()^=1;check(!transfer.append("paired-session",0,bytes));

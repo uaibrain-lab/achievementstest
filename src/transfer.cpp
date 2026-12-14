@@ -49,6 +49,16 @@ bool ProfileTransfer::append(std::string_view owner,std::uint64_t offset,std::st
 TransferStatus ProfileTransfer::status()const{
     std::lock_guard<std::mutex> lock(mutex_);return state_;
 }
+std::optional<TransferStatus> ProfileTransfer::try_status()const{
+    std::unique_lock<std::mutex> lock(mutex_,std::try_to_lock);
+    if(!lock.owns_lock())return {};
+    return state_;
+}
+bool ProfileTransfer::reject(std::uint64_t serial){
+    std::lock_guard<std::mutex> lock(mutex_);
+    if(state_.phase!=TransferPhase::review||state_.serial!=serial)return false;
+    reset_locked();return true;
+}
 bool ProfileTransfer::cancel(std::string_view owner){
     std::lock_guard<std::mutex> lock(mutex_);
     if(owner.empty()||owner!=owner_||state_.phase==TransferPhase::applying)return false;

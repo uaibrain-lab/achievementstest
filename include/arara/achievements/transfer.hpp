@@ -22,6 +22,9 @@ public:
     bool begin(std::string owner,std::uint64_t size);
     bool append(std::string_view owner,std::uint64_t offset,std::string_view bytes);
     TransferStatus status() const;
+    // Never stall the UI while the last upload chunk is being parsed.
+    std::optional<TransferStatus> try_status() const;
+    bool reject(std::uint64_t serial);
     bool cancel(std::string_view owner);
     void disconnect();
     // serial pins the exact reviewed transfer. A retry requires new review.

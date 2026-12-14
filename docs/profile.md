@@ -12,3 +12,5 @@ Reads v1/v2 and writes v3, adding referenced RGBA images (avatar, game art, curr
 
 ## Portal staging
 ProfileTransfer exposes a bounded 64 MiB transfer and 256 KiB sequential chunks tied to the current authenticated portal session. Parsing checks the profile stream before review; full semantic validation and atomic restore occur at approval. The browser cannot approve. The console coordinator must display profile identity/counts, ask explicit confirmation, forbid approval during active gameplay and pass the exact review serial. Disconnect clears unapproved staged data. This initial implementation buffers in RAM (C++17 stream parsing may copy the buffer); measure UWP memory and use disk staging if needed. No save files or Pulse binaries in this transfer. No hardware validation.
+
+Local coordinator can use try_status() for nonblocking review polling and reject(serial) for cancellation bound to the reviewed upload, avoiding rejection of a replacement upload after a re-pair. Do not call approval or rejection on a render/audio callback.
