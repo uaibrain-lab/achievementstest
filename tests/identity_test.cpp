@@ -1,9 +1,49 @@
 #include "arara/achievements/store.hpp"
 #include <stdexcept>
+#include <sqlite3.h>
+#include <filesystem>
+#include <chrono>
 using namespace arara::achievements;
 static void check(bool b){if(!b)throw std::runtime_error("identity test");}
 template<class F>static void reject(F f){try{f();}catch(const std::exception&){return;}throw std::runtime_error("unsafe identity change");}
+
+static void migration_fixture(){
+    auto path=std::filesystem::temp_directory_path()/("arara-identity-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".sqlite");
+    NativeIdentity uid{"switch","1234567890abcdef1234567890abcdef"};
+    try{
+        {
+            Store db(path.u8string());
+            db.create_and_select_profile("a","Player");
+            db.bind_native_identity("a",uid);
+            db.create_and_select_profile("b","Other");
+        }
+        // Reconstruct the exact v7 schema from a populated database: v8
+        // adds only this table. Preserve existing bindings and profiles.
+        sqlite3* raw=nullptr;
+        int rc=sqlite3_open(path.u8string().c_str(),&raw);
+        if(rc!=SQLITE_OK){sqlite3_close(raw);check(false);}
+        rc=sqlite3_exec(raw,"DROP TABLE native_account_owners; PRAGMA user_version=7;",nullptr,nullptr,nullptr);
+        sqlite3_close(raw);check(rc==SQLITE_OK);
+        {
+            Store db(path.u8string());
+            db.select_profile("a");
+            check(db.active_identity()->native.size()==1);
+            check(db.unbind_native_identity("a",uid,db.active_identity()->revision));
+        }
+        {
+            Store db(path.u8string());
+            db.select_profile("b");
+            reject([&]{db.bind_native_identity("b",uid,db.active_identity()->revision);});
+            db.select_profile("a");
+            check(db.active_identity()->native.empty());
+            db.bind_native_identity("a",uid,db.active_identity()->revision);
+            check(db.active_identity()->native.size()==1);
+        }
+    }catch(...){std::filesystem::remove(path);throw;}
+    std::filesystem::remove(path);
+}
 int main(){
+    migration_fixture();
     Store db(":memory:");check(!db.active_identity());
     db.create_and_select_profile("a","Player");
     auto first=db.active_identity();check(first&&first->revision==1&&first->native.empty());
