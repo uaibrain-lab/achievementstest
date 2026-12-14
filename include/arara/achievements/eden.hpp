@@ -30,6 +30,12 @@ public:
         const std::uint32_t* values,std::uint32_t count) noexcept;
     void invalidate();
     std::size_t drain();
+    // Serial host worker: quiesce guest callbacks before pause, then
+    // resume before guest execution. Checkpoint periodically while running.
+    // Accepted awards are drained before pausing; permanent history survives.
+    void pause();
+    void resume();
+    void checkpoint();
     void finish();
     std::string game_id() const{return game_;}
 private:
@@ -44,6 +50,6 @@ private:
     std::deque<Award> queue_;
     std::optional<std::uint64_t> epoch_;
     SessionToken token_=0;
-    bool accepting_=false;
+    bool accepting_=false,paused_=false;
 };
 }
