@@ -98,6 +98,11 @@ Status: implementation started 2026-12-13. Code presence is not hardware validat
 - rename_profile accepts the optional reviewed revision and validates the active identity and idle state transactionally. The local editor must capture ID/revision at keyboard open, not after text entry. Preset avatars must use set_reviewed_avatar with the revision at picker open; no separate put_image/set_avatar.
 - Central must reconcile the isolated UI change without losing its own portal gates, invalidate stale reviews on external profile changes, preserve five menu routes in order and test UWP controller/keyboard behavior. Engine identity and save/Pulse isolation remain separate gates.
 
+## Handoff — native adapter lifecycle (2026-12-14)
+- Existing Xenia, PS4 trophy and Eden save adapters now expose pause/resume/checkpoint, like PS2. Close admission and drain accepted events before pausing the durable session, exclude suspend duration, resume admission without deleting permanent history. Eden rebaselines on resume; no reward for a restored preexisting state, later genuine transitions still count. No hardcore/softcore.
+- Central/engine tasks must wire these calls on the serial worker only after guest callback quiescence and before guest resume; periodic checkpoint while running; finish after callback stop. Never conflate a pause menu with a host suspension without verifying lifecycle. This is not evidence of engine integration or real-game coverage.
+- Fixtures exercise suspended time, pre-pause awards, duplicate suppression, PS4 platinum and Eden restored baseline. Prior reviewed editor core 9f456aa passed portable CI run 49211822300; this adapter candidate requires new validation.
+
 ## Release gates
 - [ ] Automated tests: database failures, corruption recovery, imports, identity, updates, offline, profile isolation.
 - [ ] Actual Xbox Series S UWP build, runtime testing, frame-time budget, controller-only navigation.
