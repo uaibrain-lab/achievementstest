@@ -537,7 +537,7 @@ void insert_completed(sqlite3* db,const PlayedSession& p){
     if(!sqlite3_changes(db))throw std::invalid_argument("session identity conflict");
 }
 }
-void Store::begin_live_session(const PlayedSession& p){
+void Store::begin_live_session(const PlayedSession& p,const std::optional<NativeIdentity>& native){
     validate_session(p);if(p.active_seconds!=0)throw std::invalid_argument("nonzero initial duration");
     std::lock_guard<std::mutex> lock(impl_->mutex);
     auto db=impl_->db;Transaction tx(db);
@@ -553,6 +553,13 @@ void Store::begin_live_session(const PlayedSession& p){
         Statement selected(db,"SELECT profile_id FROM active_profile WHERE singleton=1");
         if(selected.row()&&selected.str(0)!=p.profile_id)
             throw std::invalid_argument("session profile is not active");
+    }
+    if(native){
+        const auto account=canonical_account(*native);
+        Statement binding(db,"SELECT 1 FROM native_identities n JOIN games g ON g.platform=n.platform WHERE n.profile_id=? AND n.platform=? AND n.account=? AND g.id=?");
+        binding.bind(1,p.profile_id);binding.bind(2,native->platform);
+        binding.bind(3,account);binding.bind(4,p.game_id);
+        if(!binding.row())throw std::invalid_argument("native session account not bound to profile");
     }
     Statement q(db,"INSERT INTO live_session(singleton,id,profile_id,game_id,started_at,active_seconds) VALUES(1,?,?,?,?,0)");
     q.bind(1,p.id);q.bind(2,p.profile_id);q.bind(3,p.game_id);q.bind(4,p.started_at);q.run();tx.commit();
