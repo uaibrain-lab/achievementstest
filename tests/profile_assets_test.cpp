@@ -34,4 +34,21 @@ int main(){
     auto bad=data;bad.assets.clear();reject([&]{to.import_profile(bad);});
     bad=data;bad.counters[0].current=6;reject([&]{to.import_profile(bad);});
     check(to.history("p").size()==1);
+    // Native unlock clears the saved counter; an older backup cannot
+    // resurrect it or replace the historical achievement.
+    check(to.record_native_unlock("p","xbox360:A","xenia","xenia:2",200)==UnlockResult::unlocked);
+    check(to.export_profile("p").counters.empty());
+    to.import_profile(data);
+    check(to.export_profile("p").counters.empty()&&to.history("p").size()==2);
+    // Reverse order: restore permanent awards onto a profile with progress.
+    Store older(":memory:");
+    older.import_profile(data);
+    check(older.export_profile("p").counters.size()==1);
+    auto earned=to.export_profile("p");
+    // Old v3 writers could emit a counter alongside an earned trophy.
+    earned.counters=data.counters;
+    older.import_profile(earned);
+    older.import_profile(earned);
+    check(older.export_profile("p").counters.empty()&&older.history("p").size()==2);
+    check(older.recap("p").seconds==90&&older.history("p")[0].unlocked_at==200);
 }
