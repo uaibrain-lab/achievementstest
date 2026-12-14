@@ -133,6 +133,8 @@ public:
     ProfileSnapshot export_profile(const std::string& profile_id) const;
     // Explicit user-confirmed restore. Only merges the same stable profile ID.
     // Existing records win; conflicting session identities reject the entire import.
+    // Restore requires no live guest session, checked in the write transaction.
+    // An already earned trophy supersedes every saved transient counter.
     ImportSummary import_profile(const ProfileSnapshot& snapshot);
     void create_profile(const std::string& id, const std::string& name);
     // Atomic creation and activation. Rejects any live guest session.
