@@ -122,11 +122,32 @@ std::size_t EdenSaveAdapter::drain(){
         ++n;
     }
 }
+void EdenSaveAdapter::pause(){
+    if(!token_||paused_)return;
+    {std::lock_guard<std::mutex> lock(mutex_);accepting_=false;}
+    drain();
+    if(!service_.pause(token_))throw std::runtime_error("Eden session pause rejected");
+    paused_=true;
+}
+void EdenSaveAdapter::resume(){
+    if(!token_||!paused_)return;
+    if(!service_.resume(token_))throw std::runtime_error("Eden session resume rejected");
+    paused_=false;
+    std::lock_guard<std::mutex> lock(mutex_);
+    // The first observation after resume/restore establishes baseline.
+    epoch_.reset();for(auto& st:states_)st.baseline=false;
+    accepting_=true;
+}
+void EdenSaveAdapter::checkpoint(){
+    if(!token_)return;
+    if(!paused_)drain();
+    if(!service_.checkpoint(token_))throw std::runtime_error("Eden checkpoint rejected");
+}
 void EdenSaveAdapter::finish(){
     if(!token_)return;
     {std::lock_guard<std::mutex> guard(mutex_);accepting_=false;}
     drain();
     if(!service_.finish(token_))throw std::runtime_error("Eden session finish rejected");
-    token_=0;
+    token_=0;paused_=false;
 }
 }
