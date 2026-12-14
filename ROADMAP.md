@@ -66,12 +66,17 @@ Status: implementation started 2026-12-13. Code presence is not hardware validat
 - [ ] Integrate header profile popover routes: Edit profile, Achievements, Statistics, lifetime Recap, Switch profile. Controller focus and UI navigation belong to central task; core owns Store, snapshots, profile operations and durable data. Export/import inside profile management.
 - [x] Isolated launcher branch has controller avatar grid with eight original presets (9a465a1), paired portal image crop/staging and local-confirmation API (af62dc6); not yet wired or validated on Xbox.
 - [ ] Complete real profile UI/portal coordinator, stable target validation, backup round-trip, asset cache and offline defaults; check Mario account/avatar and other native identity consumers with central task. Do not duplicate host routing or engine work.
-- [ ] Follow shared roadmap: uaibrain-lab/jadyxtest staging/universal-hub-static-20261202 docs/arara-navigation-roadmap.md (d6318709). Central owns library + portal shortcut, settings per engine, header and signed updater. Preserve G0 and existing UX/engine constraints.
+- [ ] Follow shared roadmap: uaibrain-lab/jadyxtest staging/universal-hub-static-20261202 docs/arara-navigation-roadmap.md (d6318709). Central owns library + portal shortcut, settings per engine, header. The internal application updater is cancelled; preserve disabled legacy recovery and game import. Preserve G0 and existing UX/engine constraints.
 
 ## P2 — Coverage
 - [x] Eden account-save observation bridge in isolated host branch; initial bounded save-field transition adapter, baseline on mount, profile binding and fixture test source.
 - [ ] Actual game-specific verified save schema/rules, exact running build and user mapping, observer lifecycle, import/Pulse/mod guards, and real-game validation. No universal Switch trophy coverage.
 - [ ] Optional future PS4 native integration (not part of current launcher release gate).
+
+## Handoff — session admission (2026-12-14)
+- Session admission now checks the selected profile in the same SQLite transaction that creates the durable live row; stale host snapshots are rejected for native and time-only sessions. Standalone callers without a selected profile retain explicit-profile compatibility.
+- Failed admission leaves the previous notification owner and pending awards intact. Regression covers rejection before/after profile selection, unchanged time/history, reusable session ID and generation.
+- Central: handle admission refusal without starting achievement callbacks for the wrong profile; preserve G0, do not treat this as proof of native account or Pulse isolation. Core CI and UWP runtime validation remain to be confirmed.
 
 ## Release gates
 - [ ] Automated tests: database failures, corruption recovery, imports, identity, updates, offline, profile isolation.
