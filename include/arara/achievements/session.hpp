@@ -23,7 +23,8 @@ public:
     using Now = std::function<Clock::time_point()>;
     explicit SessionService(Store& store,Now now = []{return Clock::now();});
     SessionToken start(std::string session_id,std::string profile,std::string game,
-                       std::string source,std::int64_t started_at);
+                       std::string source,std::int64_t started_at,
+                       std::optional<NativeIdentity> native=std::nullopt);
     // Call from the serial worker at least every 15s while the guest runs.
     // Time gaps beyond 30s are discarded rather than counting suspension.
     bool checkpoint(SessionToken token);
