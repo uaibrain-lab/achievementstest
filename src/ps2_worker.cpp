@@ -13,18 +13,23 @@ Ps2SessionWorker::Ps2SessionWorker(Store& store,SessionService& service,std::str
 }
 Ps2SessionWorker::~Ps2SessionWorker(){
     post(Ps2Phase::released);
-    if(worker_.joinable())worker_.join();
+    join();
 }
 void Ps2SessionWorker::receive(void* ctx,std::uint64_t epoch,const std::uint32_t* values,std::uint32_t count) noexcept{
     if(!ctx)return;
     auto& self=*static_cast<Ps2SessionWorker*>(ctx);
-    if(self.sampling_.load()&&!self.finished_.load()&&!self.failed_.load())Ps2RuleAdapter::receive(&self.adapter_,epoch,values,count);
+    if(self.finished_.load()||self.failed_.load()||!values||count!=self.binding_.addresses.size())return;
+    if(self.sampling_.load())Ps2RuleAdapter::receive(&self.adapter_,epoch,values,count);
+    else if(self.awaiting_match_.load()){
+        // Only the exact ELF-matched native callback can open a play session.
+        self.matched_frame_.store(true);self.wake_.notify_one();
+    }
 }
 void Ps2SessionWorker::post(Ps2Phase phase) noexcept{
     try{
         std::lock_guard<std::mutex> lock(mutex_);
         if(terminal_||finished_.load())return;
-        if(phase!=Ps2Phase::running)sampling_.store(false);
+        if(phase!=Ps2Phase::running){sampling_.store(false);awaiting_match_.store(false);matched_frame_.store(false);}
         if(phase==Ps2Phase::faulted)failed_.store(true);
         const bool end=phase==Ps2Phase::released||phase==Ps2Phase::faulted;
         if(size_&&pending_[(head_+size_-1)%pending_.size()]==phase)return;
@@ -41,23 +46,25 @@ void Ps2SessionWorker::post(Ps2Phase phase) noexcept{
 void Ps2SessionWorker::run(std::promise<Ps2MemoryBinding> ready,std::string sid,std::int64_t at) noexcept{
     bool published=false;
     try{
-        ready.set_value(adapter_.begin(sid,at,true));published=true;
-        bool done=false,running=false;
+        ready.set_value(adapter_.binding());published=true;
+        bool done=false,running=false,started=false;
         using namespace std::chrono;
         auto next=steady_clock::now()+seconds(1);
         while(!done){
             Ps2Phase phase=Ps2Phase::paused;bool have=false;
             {
                 std::unique_lock<std::mutex> lock(mutex_);
-                wake_.wait_until(lock,next,[&]{return size_!=0;});
+                wake_.wait_until(lock,next,[&]{return size_!=0||matched_frame_.load();});
                 if(size_){phase=pending_[head_];head_=(head_+1)%pending_.size();--size_;have=true;}
             }
             if(have){
                 switch(phase){
                 case Ps2Phase::running:{
-                    adapter_.resume();running=true;
+                    if(started)adapter_.resume();running=true;
                     std::lock_guard<std::mutex> lock(mutex_);
-                    if(!size_&&!terminal_&&!failed_.load())sampling_.store(true);
+                    if(!size_&&!terminal_&&!failed_.load()){
+                        if(started)sampling_.store(true);else awaiting_match_.store(true);
+                    }
                     break;
                 }
                 case Ps2Phase::paused:
@@ -66,10 +73,16 @@ void Ps2SessionWorker::run(std::promise<Ps2MemoryBinding> ready,std::string sid,
                 case Ps2Phase::released:adapter_.finish();done=true;break;
                 }
             }
+            if(matched_frame_.exchange(false)&&running&&!started&&!done&&awaiting_match_.exchange(false)){
+                // The engine supplied a matched frame, not merely a boot-accepted status.
+                adapter_.begin(sid,at,false);started=true;
+                std::lock_guard<std::mutex> lock(mutex_);
+                if(!size_&&!terminal_&&!failed_.load())sampling_.store(true);
+            }
             const auto now=steady_clock::now();
             if(!done&&now>=next){
                 // Drain awards frequently; SessionService persists its own time checkpoint cadence.
-                if(running)adapter_.checkpoint();
+                if(running&&started)adapter_.checkpoint();
                 next=now+seconds(1);
             }
         }
@@ -81,7 +94,7 @@ void Ps2SessionWorker::run(std::promise<Ps2MemoryBinding> ready,std::string sid,
         // error remains recoverable by the existing startup recovery policy.
         try{adapter_.finish();}catch(...){}
     }
-    sampling_.store(false);
+    sampling_.store(false);awaiting_match_.store(false);
     finished_.store(true);
 }
 }
