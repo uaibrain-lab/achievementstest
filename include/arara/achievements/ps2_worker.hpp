@@ -23,6 +23,7 @@ public:
     static void receive(void*,std::uint64_t,const std::uint32_t*,std::uint32_t) noexcept;
     // Nonblocking with respect to persistence; queue is fixed-size, no allocation.
     void post(Ps2Phase phase) noexcept;
+    bool sampling() const noexcept {return sampling_.load();}
     bool finished() const noexcept {return finished_.load();}
     bool failed() const noexcept {return failed_.load();}
 private:
@@ -34,7 +35,7 @@ private:
     std::array<Ps2Phase,64> pending_{};
     std::size_t head_=0,size_=0;
     bool terminal_=false;
-    std::atomic<bool> finished_{false},failed_{false};
+    std::atomic<bool> finished_{false},failed_{false},sampling_{false};
     std::thread worker_;
 };
 }
