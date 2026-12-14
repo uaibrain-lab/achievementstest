@@ -10,6 +10,18 @@ std::string hex_title(std::uint64_t n){
     std::string s(16,'0');const char* digits="0123456789ABCDEF";
     for(int i=15;i>=0;--i){s[i]=digits[n&15];n>>=4;}return s;
 }
+// The observer ABI carries the two little-endian u64 words of the
+// 16 native UUID bytes (SaveDataAttribute::user_id). Store uses the
+// same byte-order hex as Common::UUID::RawString(), not numeric u128 hex.
+std::string uid_hex(std::uint64_t user0,std::uint64_t user1){
+    const char* digits="0123456789abcdef";std::string out;
+    out.reserve(32);
+    for(auto word:{user0,user1})for(unsigned i=0;i<8;++i){
+        const auto byte=(word>>(8*i))&255u;
+        out.push_back(digits[byte>>4]);out.push_back(digits[byte&15]);
+    }
+    return out;
+}
 bool valid_build(const std::string& s){
     if(s.size()!=64)return false;
     for(char c:s)if(!((c>='a'&&c<='f')||(c>='0'&&c<='9')))return false;
@@ -64,7 +76,8 @@ EdenSaveBinding EdenSaveAdapter::begin(const std::string& sid,std::int64_t at){
     for(const auto& r:rules_)
         store_.upsert_definition({game_,rule_id(binding_,r),"switch-native",r.title,r.description,"","",0,r.secret,true});
     auto history=store_.history(profile_);
-    token_=service_.start(sid,profile_,game_,"switch-native",at);
+    token_=service_.start(sid,profile_,game_,"switch-native",at,
+        NativeIdentity{"switch",uid_hex(binding_.user0,binding_.user1)});
     std::lock_guard<std::mutex> guard(mutex_);
     for(std::size_t i=0;i<states_.size();++i){
         auto& st=states_[i];st.baseline=false;st.matched=false;
