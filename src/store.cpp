@@ -91,7 +91,7 @@ struct Store::Impl {
             Transaction migration(db);
             int version;
             {Statement s(db,"PRAGMA user_version");if(!s.row())throw std::runtime_error("missing schema version");version=static_cast<int>(s.num(0));}
-            if(version>6)throw std::runtime_error("unsupported newer achievement schema");
+            if(version>7)throw std::runtime_error("unsupported newer achievement schema");
             if(version==0) exec(db,R"SQL(
 CREATE TABLE IF NOT EXISTS profiles(id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS games(id TEXT PRIMARY KEY NOT NULL, platform TEXT NOT NULL, title TEXT NOT NULL, artwork TEXT NOT NULL, installed INTEGER NOT NULL DEFAULT 0 CHECK(installed IN(0,1)));
@@ -130,6 +130,16 @@ id TEXT NOT NULL,profile_id TEXT NOT NULL REFERENCES profiles(id),
 game_id TEXT NOT NULL REFERENCES games(id),started_at INTEGER NOT NULL CHECK(started_at>0),
 active_seconds INTEGER NOT NULL CHECK(active_seconds BETWEEN 0 AND 31536000));
 PRAGMA user_version=6;
+)SQL");
+            if(version<7)exec(db,R"SQL(
+ALTER TABLE profiles ADD COLUMN identity_revision INTEGER NOT NULL DEFAULT 1 CHECK(identity_revision>0);
+CREATE TABLE native_identities(profile_id TEXT NOT NULL REFERENCES profiles(id),
+platform TEXT NOT NULL CHECK(platform IN('switch','xbox360')),
+account TEXT NOT NULL,PRIMARY KEY(profile_id,platform),UNIQUE(platform,account));
+CREATE TRIGGER identity_display_revision AFTER UPDATE OF name,avatar ON profiles
+WHEN OLD.name<>NEW.name OR OLD.avatar<>NEW.avatar
+BEGIN UPDATE profiles SET identity_revision=identity_revision+1 WHERE id=NEW.id; END;
+PRAGMA user_version=7;
 )SQL");
             migration.commit();
         } catch (...) {sqlite3_close(db);throw;}
@@ -198,6 +208,71 @@ void Store::create_and_select_profile(const std::string& id,const std::string& n
     Statement q(db,"INSERT INTO profiles(id,name) VALUES(?,?)");
     q.bind(1,id);q.bind(2,name);q.run();
     select_profile_locked(db,id);tx.commit();
+}
+namespace {
+std::string canonical_account(const NativeIdentity& native){
+    const auto length=native.platform=="switch"?32u:native.platform=="xbox360"?16u:0u;
+    if(!length||native.account.size()!=length)throw std::invalid_argument("unsupported native identity");
+    auto out=native.account;bool nonzero=false;
+    for(auto& ch:out){
+        if(ch>='A'&&ch<='F')ch=static_cast<char>(ch-'A'+'a');
+        if(!((ch>='0'&&ch<='9')||(ch>='a'&&ch<='f')))throw std::invalid_argument("invalid native account");
+        nonzero|=ch!='0';
+    }
+    if(!nonzero)throw std::invalid_argument("null native account");
+    return out;
+}
+void bump_identity(sqlite3* db,const std::string& profile){
+    Statement q(db,"UPDATE profiles SET identity_revision=identity_revision+1 WHERE id=?");
+    q.bind(1,profile);q.run();
+}
+}
+std::optional<IdentitySnapshot> Store::active_identity() const{
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    auto db=impl_->db;Transaction tx(db);IdentitySnapshot out;
+    {
+        Statement q(db,"SELECT p.id,p.name,p.avatar,p.identity_revision FROM profiles p JOIN active_profile a ON a.profile_id=p.id WHERE a.singleton=1");
+        if(!q.row()){tx.commit();return {};}
+        out.profile={q.str(0),q.str(1),q.str(2)};out.revision=q.num(3);
+    }
+    if(!out.profile.avatar.empty()){
+        require_asset(db,out.profile.avatar);
+        Statement q(db,"SELECT width,height,rgba FROM images WHERE key=?");q.bind(1,out.profile.avatar);
+        if(!q.row())throw std::runtime_error("missing profile avatar");
+        Image img{static_cast<int>(q.num(0)),static_cast<int>(q.num(1)),q.blob(2)};
+        validate_image(img);out.avatar_pixels=std::move(img);
+    }
+    {
+        Statement q(db,"SELECT platform,account FROM native_identities WHERE profile_id=? ORDER BY platform");
+        q.bind(1,out.profile.id);while(q.row())out.native.push_back({q.str(0),q.str(1)});
+    }
+    tx.commit();return out;
+}
+void Store::bind_native_identity(const std::string& profile,const NativeIdentity& native){
+    required(profile);const auto account=canonical_account(native);
+    std::lock_guard<std::mutex> lock(impl_->mutex);auto db=impl_->db;
+    Transaction tx(db);require_idle_profile_change(db);
+    {
+        Statement q(db,"SELECT account FROM native_identities WHERE profile_id=? AND platform=?");
+        q.bind(1,profile);q.bind(2,native.platform);
+        if(q.row()){
+            if(q.str(0)!=account)throw std::invalid_argument("native identity already bound");
+            tx.commit();return;
+        }
+    }
+    Statement q(db,"INSERT INTO native_identities(profile_id,platform,account) VALUES(?,?,?)");
+    q.bind(1,profile);q.bind(2,native.platform);q.bind(3,account);q.run();
+    bump_identity(db,profile);tx.commit();
+}
+bool Store::unbind_native_identity(const std::string& profile,const NativeIdentity& expected){
+    required(profile);const auto account=canonical_account(expected);
+    std::lock_guard<std::mutex> lock(impl_->mutex);auto db=impl_->db;
+    Transaction tx(db);require_idle_profile_change(db);
+    Statement q(db,"DELETE FROM native_identities WHERE profile_id=? AND platform=? AND account=?");
+    q.bind(1,profile);q.bind(2,expected.platform);q.bind(3,account);q.run();
+    const bool removed=sqlite3_changes(db)!=0;
+    if(removed)bump_identity(db,profile);
+    tx.commit();return removed;
 }
 namespace {
 void write_legacy(sqlite3* db,const std::string& p,const std::vector<LegacyPlay>& rows){
@@ -290,9 +365,10 @@ std::optional<Image> Store::image(const std::string& key) const{
 }
 void Store::set_avatar(const std::string& id,const std::string& key){
     required(id);std::lock_guard<std::mutex> lock(impl_->mutex);
-    auto db=impl_->db;require_asset(db,key);
+    auto db=impl_->db;Transaction tx(db);require_idle_profile_change(db);require_asset(db,key);
     Statement q(db,"UPDATE profiles SET avatar=? WHERE id=?");q.bind(1,key);q.bind(2,id);q.run();
     if(!sqlite3_changes(db))throw std::invalid_argument("unknown profile");
+    tx.commit();
 }
 void Store::set_game_artwork(const std::string& id,const std::string& key){
     required(id);std::lock_guard<std::mutex> lock(impl_->mutex);

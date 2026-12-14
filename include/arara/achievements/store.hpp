@@ -14,6 +14,19 @@ struct Image {
 struct ProfileInfo {
     std::string id, name, avatar;
 };
+// Device-local identity mapping. Never imported from portable profile backups.
+// Native identifiers are exact, canonical hexadecimal strings from trusted
+// engine account APIs, not generated from the display name.
+struct NativeIdentity {
+    std::string platform,account;
+};
+struct IdentitySnapshot {
+    static constexpr unsigned format_version=1;
+    ProfileInfo profile;
+    std::int64_t revision=0;
+    std::optional<Image> avatar_pixels;
+    std::vector<NativeIdentity> native;
+};
 struct Game {
     std::string id, platform, title, artwork;
 };
@@ -127,6 +140,13 @@ public:
     std::vector<ProfileInfo> profiles() const;
     std::optional<std::string> active_profile() const;
     void select_profile(const std::string& id);
+    std::optional<IdentitySnapshot> active_identity() const;
+    // Explicitly confirmed existing account adoption or verified provisioning.
+    // Idempotent exact replay; never silently reassign an account.
+    void bind_native_identity(const std::string& profile,const NativeIdentity& native);
+    // Explicit undo, only before any live session; exact expected binding
+    // required. Does not delete or migrate engine save files.
+    bool unbind_native_identity(const std::string& profile,const NativeIdentity& expected);
     // One frozen pre-cutover snapshot per origin. A source cannot be
     // assigned to multiple profiles. Host must resolve title identity first.
     void import_legacy(const std::string& profile,const std::vector<LegacyPlay>& rows);
