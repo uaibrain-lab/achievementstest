@@ -416,6 +416,19 @@ void Store::set_avatar(const std::string& id,const std::string& key){
     if(!sqlite3_changes(db))throw std::invalid_argument("unknown profile");
     tx.commit();
 }
+std::string Store::set_reviewed_avatar(const std::string& id,
+    std::int64_t expected_revision,const Image& img){
+    required(id);validate_image(img);
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    auto db=impl_->db;Transaction tx(db);
+    require_idle_profile_change(db);
+    require_reviewed_identity(db,id,expected_revision);
+    auto key=put_image_locked(db,img);
+    Statement q(db,"UPDATE profiles SET avatar=? WHERE id=?");
+    q.bind(1,key);q.bind(2,id);q.run();
+    if(!sqlite3_changes(db))throw std::invalid_argument("unknown profile");
+    tx.commit();return key;
+}
 void Store::set_game_artwork(const std::string& id,const std::string& key){
     required(id);std::lock_guard<std::mutex> lock(impl_->mutex);
     auto db=impl_->db;require_asset(db,key);
