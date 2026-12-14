@@ -36,5 +36,31 @@ int main(){
     again.drain();
     check(service.take_notifications("p").entries.empty());
     again.finish();
+    // Simulate a previous process dying after the last required award
+    // persisted but before the platinum insert. No invented optional trophy.
+    const auto g=again.game_id();
+    check(db.record_native_unlock("q",g,"ps4-native","ps4-trophy:1",300)==UnlockResult::unlocked);
+    check(db.record_native_unlock("q",g,"ps4-native","ps4-trophy:2",400)==UnlockResult::unlocked);
+    db.select_profile("q");
+    Ps4TrophyAdapter recovered(db,service,"q","NPWR00001_00","Fixture",definitions);
+    auto flags=recovered.begin("recover",500);
+    check(flags.earned[0]==7&&db.history("q").size()==3);
+    for(const auto& u:db.history("q"))if(u.achievement_id=="ps4-trophy:0")check(u.unlocked_at==400);
+    check(service.take_notifications("q").entries.size()==1);
+    recovered.finish();
+    flags=recovered.begin("recover-again",600);
+    check(flags.earned[0]==7&&service.take_notifications("q").entries.empty());
+    recovered.finish();
+    // A premature native hint does not block the queue. The missing hint
+    // on the actual final prerequisite is recovered from verified history.
+    db.create_and_select_profile("r","Third");
+    Ps4TrophyAdapter hints(db,service,"r","NPWR00001_00","Fixture",definitions);
+    hints.begin("hints",700);
+    check(Ps4TrophyAdapter::receive(&hints,1,0)==1);
+    check(hints.drain()==1&&db.history("r").size()==1);
+    check(Ps4TrophyAdapter::receive(&hints,3,-1)==1);
+    check(Ps4TrophyAdapter::receive(&hints,2,-1)==1);
+    check(hints.drain()==2&&db.history("r").size()==4);
+    hints.finish();
     std::cout<<"PS4 trophy adapter fixture passed\n";
 }
