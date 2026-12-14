@@ -41,7 +41,7 @@ struct XeniaAdapter::Impl {
     std::size_t bytes=0;
     std::uint64_t rejected=0;
     SessionToken token=0;
-    bool accepting=false;
+    bool accepting=false,paused=false;
     Impl(Store& s,SessionService& v,std::string p,std::uint32_t t,std::uint64_t x,DecodeImage d)
         :store(s),service(v),profile(std::move(p)),game(XeniaAdapter::game_id(t)),title(t),xuid(x),decoder(std::move(d)){
         if(!title||!xuid||profile.empty())throw std::invalid_argument("invalid Xenia binding");
@@ -115,11 +115,29 @@ std::size_t XeniaAdapter::drain(){
 std::uint64_t XeniaAdapter::dropped() const{
     auto& a=*impl_;std::lock_guard<std::mutex> lock(a.mutex);return a.rejected;
 }
+void XeniaAdapter::pause(){
+    auto& a=*impl_;if(!a.token||a.paused)return;
+    {std::lock_guard<std::mutex> lock(a.mutex);a.accepting=false;}
+    drain();
+    if(!a.service.pause(a.token))throw std::runtime_error("Xenia session pause rejected");
+    a.paused=true;
+}
+void XeniaAdapter::resume(){
+    auto& a=*impl_;if(!a.token||!a.paused)return;
+    if(!a.service.resume(a.token))throw std::runtime_error("Xenia session resume rejected");
+    a.paused=false;
+    std::lock_guard<std::mutex> lock(a.mutex);a.accepting=true;
+}
+void XeniaAdapter::checkpoint(){
+    auto& a=*impl_;if(!a.token)return;
+    if(!a.paused)drain();
+    if(!a.service.checkpoint(a.token))throw std::runtime_error("Xenia checkpoint rejected");
+}
 void XeniaAdapter::finish(){
     auto& a=*impl_;if(!a.token)return;
     {std::lock_guard<std::mutex> lock(a.mutex);a.accepting=false;}
     drain();
     if(!a.service.finish(a.token))throw std::runtime_error("Xenia session finish rejected");
-    a.token=0;
+    a.token=0;a.paused=false;
 }
 }
