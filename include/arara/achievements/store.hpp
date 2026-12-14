@@ -158,7 +158,10 @@ public:
     // One frozen pre-cutover snapshot per origin. A source cannot be
     // assigned to multiple profiles. Host must resolve title identity first.
     void import_legacy(const std::string& profile,const std::vector<LegacyPlay>& rows);
-    void rename_profile(const std::string& id,const std::string& name);
+    // Local editor passes the revision captured when opening the keyboard.
+    // Omit only for trusted non-interactive operations.
+    void rename_profile(const std::string& id,const std::string& name,
+        std::optional<std::int64_t> expected_revision=std::nullopt);
     // Stable opaque local asset keys; image bytes are immutable and durable.
     std::string put_image(const Image& image);
     std::optional<Image> image(const std::string& key) const;
