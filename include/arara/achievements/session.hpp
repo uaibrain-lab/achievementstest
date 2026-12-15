@@ -24,7 +24,10 @@ public:
     explicit SessionService(Store& store,Now now = []{return Clock::now();});
     SessionToken start(std::string session_id,std::string profile,std::string game,
                        std::string source,std::int64_t started_at,
-                       std::optional<NativeIdentity> native=std::nullopt);
+                       std::optional<NativeIdentity> native=std::nullopt,bool observed_clock=false);
+    // Trusted host supplies monotonic cumulative active time from guest ticks.
+    // This never changes unlock admission or the guest pause state.
+    bool observe_elapsed(SessionToken token,std::chrono::milliseconds elapsed);
     // Call from the serial worker at least every 15s while the guest runs.
     // Time gaps beyond 30s are discarded rather than counting suspension.
     bool checkpoint(SessionToken token);
@@ -42,7 +45,7 @@ private:
         std::string source;
         Clock::time_point since;
         Clock::duration elapsed{};
-        bool paused=false,closing=false;
+        bool paused=false,closing=false,observed_clock=false;
         std::int64_t persisted_seconds=0;
     };
     bool matches(SessionToken token) const;

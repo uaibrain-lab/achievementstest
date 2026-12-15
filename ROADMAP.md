@@ -121,3 +121,6 @@ Status: implementation started 2026-12-13. Code presence is not hardware validat
 - [ ] Verify game deletion, reinstall, launcher update and external backup restore.
 - [ ] Audit sources/permissions, actual supported title coverage; distinguish catalog-only from unlockable.
 - [ ] Integrate into Arara only after agreed contract and validation. No modifications to other forks in this repository.
+
+## Handoff — host-observed session clock (2026-12-15)
+- Optional observed_clock admission accepts monotonic cumulative active milliseconds from the trusted host; worker wall time, startup and teardown do not accrue automatically. The clock is independent of native award admission, so no loss of trophies due to focus or clock pauses. Existing adapters default to the original clock. XeniaAdapter forwards observed elapsed time; stale/decreasing totals are rejected. Added deterministic SessionService fixture; execution pending. Host must supply only confirmed guest tick intervals and never infer native pause from focus alone.

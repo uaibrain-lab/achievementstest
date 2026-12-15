@@ -19,6 +19,7 @@ SessionService::SessionService(Store& store,Now now):store_(store),now_(std::mov
 }
 bool SessionService::matches(SessionToken token) const{return active_&&active_->token==token;}
 void SessionService::accumulate(Active& a){
+    if(a.observed_clock)return; // Only host-confirmed active intervals count.
     auto at=now_();
     if(at<a.since)throw std::runtime_error("monotonic clock moved backwards");
     auto remaining=std::chrono::duration_cast<Clock::duration>(max_duration)-a.elapsed;
@@ -33,7 +34,7 @@ void SessionService::persist(Active& a){
         a.persisted_seconds=a.session.active_seconds;
     }
 }
-SessionToken SessionService::start(std::string id,std::string p,std::string g,std::string source,std::int64_t started,std::optional<NativeIdentity> native){
+SessionToken SessionService::start(std::string id,std::string p,std::string g,std::string source,std::int64_t started,std::optional<NativeIdentity> native,bool observed_clock){
     validate(id);
     if(started<=0)throw std::invalid_argument("invalid session timestamp");
     std::lock_guard<std::mutex> lock(mutex_);
@@ -46,12 +47,25 @@ SessionToken SessionService::start(std::string id,std::string p,std::string g,st
     std::string notification_owner=changed_profile?p:std::string{};
     // Empty source is a play-time-only session, with no unlock authority.
     Active candidate{generation_+1,{std::move(id),std::move(p),std::move(g),started,0},std::move(source),now_()};
+    candidate.observed_clock=observed_clock;
     store_.begin_live_session(candidate.session,native);
     if(changed_profile){
         notifications_.clear();omitted_=0;notification_profile_.swap(notification_owner);
     }
     active_=std::move(candidate);++generation_;
     return generation_;
+}
+bool SessionService::observe_elapsed(SessionToken token,std::chrono::milliseconds elapsed){
+    std::lock_guard<std::mutex> lock(mutex_);
+    if(!matches(token)||active_->closing||!active_->observed_clock||
+       elapsed.count()<0||elapsed>max_duration)return false;
+    auto& a=*active_;
+    const auto value=std::chrono::duration_cast<Clock::duration>(elapsed);
+    if(value<a.elapsed||(a.paused&&value!=a.elapsed))return false;
+    a.elapsed=value;
+    const auto seconds=std::chrono::duration_cast<std::chrono::seconds>(a.elapsed).count();
+    if(seconds-a.persisted_seconds>=checkpoint_interval)persist(a);
+    return true;
 }
 bool SessionService::checkpoint(SessionToken token){
     std::lock_guard<std::mutex> lock(mutex_);

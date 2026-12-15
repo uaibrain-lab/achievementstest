@@ -69,5 +69,18 @@ int main(){
     auto burst=service.take_notifications("b");
     check(burst.entries.size()==64&&burst.omitted==6&&db.history("b").size()==71);
     check(service.finish(c));
+    // Host-observed clocks never charge boot, background, teardown or
+    // worker wall time. Awards remain available while the clock is frozen.
+    auto observed=service.start("observed","b","xbox360:1","xenia",500,std::nullopt,true);
+    now+=seconds(20);check(service.checkpoint(observed));
+    check(service.observe_elapsed(observed,milliseconds(2500)));
+    check(!service.observe_elapsed(observed,milliseconds(2499)));
+    now+=seconds(50);check(service.unlock(observed,"xenia:2",550)==EventResult::unlocked);
+    check(service.observe_elapsed(observed,milliseconds(4500)));
+    now+=seconds(20);check(service.finish(observed));
+    check(db.games("b")[0].played_seconds==4);
+    auto normal=service.start("normal","b","xbox360:1","",600);
+    check(!service.observe_elapsed(normal,milliseconds(9000)));
+    check(service.finish(normal));
     std::cout<<"session and event tests passed\n";
 }

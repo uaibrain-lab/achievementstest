@@ -57,13 +57,13 @@ XeniaAdapter::XeniaAdapter(Store& s,SessionService& v,std::string p,std::uint32_
 XeniaAdapter::~XeniaAdapter()=default;
 std::string XeniaAdapter::game_id(std::uint32_t t){return "xbox360:"+title_hex(t);}
 std::string XeniaAdapter::achievement_id(std::uint32_t id){return "xenia:"+std::to_string(id);}
-void XeniaAdapter::begin(const std::string& sid,const std::string& title,std::int64_t timestamp){
+void XeniaAdapter::begin(const std::string& sid,const std::string& title,std::int64_t timestamp,bool observed_clock){
     auto& a=*impl_;
     if(a.token)throw std::logic_error("already started");
     a.store.upsert_game({a.game,"xbox360",title,""});
     a.store.add_alias({"xbox360","native-title",title_hex(a.title),a.game});
     a.token=a.service.start(sid,a.profile,a.game,"xenia",timestamp,
-        NativeIdentity{"xbox360",xuid_hex(a.xuid)});
+        NativeIdentity{"xbox360",xuid_hex(a.xuid)},observed_clock);
     std::lock_guard<std::mutex> lock(a.mutex);a.accepting=true;
 }
 int XeniaAdapter::receive(void* ctx,std::uint32_t kind,std::uint64_t xuid,std::uint32_t title_id,
@@ -133,6 +133,11 @@ void XeniaAdapter::resume(){
     if(!a.service.resume(a.token))throw std::runtime_error("Xenia session resume rejected");
     a.paused=false;
     std::lock_guard<std::mutex> lock(a.mutex);a.accepting=true;
+}
+void XeniaAdapter::observe_elapsed(std::chrono::milliseconds elapsed){
+    auto& a=*impl_;
+    if(!a.token||!a.service.observe_elapsed(a.token,elapsed))
+        throw std::runtime_error("Xenia observed time rejected");
 }
 void XeniaAdapter::checkpoint(){
     auto& a=*impl_;if(!a.token)return;

@@ -13,7 +13,8 @@ public:
     ~XeniaAdapter();
     XeniaAdapter(const XeniaAdapter&)=delete;
     XeniaAdapter& operator=(const XeniaAdapter&)=delete;
-    void begin(const std::string& session_id,const std::string& title,std::int64_t timestamp);
+    void begin(const std::string& session_id,const std::string& title,std::int64_t timestamp,bool observed_clock=false);
+    void observe_elapsed(std::chrono::milliseconds elapsed);
     static int receive(void* ctx,std::uint32_t kind,std::uint64_t xuid,std::uint32_t title_id,
                        std::uint32_t id,std::uint32_t points,std::uint32_t secret,
                        const char* game_title,const char* label,const char* description,
