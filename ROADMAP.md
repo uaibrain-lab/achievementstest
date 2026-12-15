@@ -124,3 +124,7 @@ Status: implementation started 2026-12-13. Code presence is not hardware validat
 
 ## Handoff — host-observed session clock (2026-12-15)
 - Optional observed_clock admission accepts monotonic cumulative active milliseconds from the trusted host; worker wall time, startup and teardown do not accrue automatically. The clock is independent of native award admission, so no loss of trophies due to focus or clock pauses. Existing adapters default to the original clock. XeniaAdapter forwards observed elapsed time; stale/decreasing totals are rejected. Added deterministic SessionService fixture; execution pending. Host must supply only confirmed guest tick intervals and never infer native pause from focus alone.
+
+## Handoff — Eden mount isolation (2026-12-15)
+- Engine branch `feature/arara-achievements-eden-bridge` at 1aaea6390fae4f61126b2b4a653e65c4154ac896 now uses unique per-mount epochs and revokes old leases after Clear/rebind; failed VFS reads including exceptions break the baseline. Existing adapter never awards transitions across mount epochs. Standalone C++20 ticket test passed locally with exact remote blob hashes. Core regression fixture extended, execution pending.
+- Next: verify actual loaded executable build ID and native account before binding the observer, with independently verified title-specific rules. No actual Switch unlock coverage claimed. Preserve G0, do not change saves/Pulse or enable unverified rules.

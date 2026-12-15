@@ -24,6 +24,14 @@ int main(){
     auto sample=[&](std::uint64_t ep,std::uint32_t kind,std::uint32_t x,std::uint32_t y){
         std::uint32_t v[]{x,y};EdenSaveAdapter::receive(&a,ep,kind,v,2);
     };
+    // Different mounts have different epochs. A false sample on one handle
+    // followed by a true sample on another must not manufacture a trophy.
+    sample(10,1,0,5);sample(11,2,1,5);check(a.drain()==0);
+    sample(10,2,0,5);sample(11,2,1,5);check(a.drain()==0);
+    // Invalid reads (including exceptions reported by the engine) break
+    // continuity even on the same handle.
+    sample(11,2,0,5);EdenSaveAdapter::receive(&a,11,0,nullptr,0);
+    sample(11,2,1,5);check(a.drain()==0);
     sample(1,1,1,5);sample(1,2,1,5);check(a.drain()==0);
     sample(1,2,0,5);a.invalidate();sample(1,2,1,5);check(a.drain()==0);
     sample(1,2,0,5);EdenSaveAdapter::receive(&a,1,0,nullptr,0);
